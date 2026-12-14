@@ -143,6 +143,18 @@ class auth_plugin_base {
     }
 
     /**
+     * Whether users of this plugin may sign in with a passkey instead of their password.
+     *
+     * Only plugins whose accounts are verified by Moodle itself should return true. A passkey on an account
+     * whose authority is an external system would let people in without asking that system.
+     *
+     * @return bool
+     */
+    public function supports_passkeys(): bool {
+        return false;
+    }
+
+    /**
      * Returns true if this authentication plugin can change the users'
      * password.
      *

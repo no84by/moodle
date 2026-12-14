@@ -1,0 +1,12 @@
+issueNumber: MDL-76125
+notes:
+  core_auth:
+    - message: >-
+        A new method auth_plugin_base::supports_passkeys() lets an
+        authentication plugin opt in to passkey sign-in. It returns false by
+        default; auth_manual returns true. Only return true from a plugin whose
+        accounts are verified by Moodle itself: a passkey on an account whose
+        authority is an external system would let people in without asking
+        that system. Passkey sign-in is controlled by the new site setting
+        $CFG->enablepasskeys and handled by \core_auth\passkey\manager.
+      type: improved

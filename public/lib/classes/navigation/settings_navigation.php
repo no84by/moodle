@@ -1195,6 +1195,17 @@ class settings_navigation extends navigation_node {
             $useraccount->add(get_string("changepassword"), $passwordchangeurl, self::TYPE_SETTING, null, 'changepassword');
         }
 
+        // Passkeys link.
+        if ($currentuser && \core_auth\passkey\manager::user_can_use($user) && \core_auth\passkey\manager::can_manage($user)) {
+            $useraccount->add(
+                get_string('passkeys', 'core_auth'),
+                new url('/user/passkeys.php'),
+                self::TYPE_SETTING,
+                null,
+                'passkeys',
+            );
+        }
+
         // Default homepage.
         $defaulthomepageuser = (!empty($CFG->defaulthomepage) && ($CFG->defaulthomepage == HOMEPAGE_USER));
         if (isloggedin() && !isguestuser($user) && $defaulthomepageuser) {

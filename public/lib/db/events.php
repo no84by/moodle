@@ -42,6 +42,10 @@ $handlers = [
 
 $observers = [
     [
+        'eventname'   => '\core\event\user_password_updated',
+        'callback'    => '\core_auth\passkey\manager::password_updated',
+    ],
+    [
         'eventname'   => '\core\event\course_module_completion_updated',
         'callback'    => '\core_badges\event\observer::course_module_criteria_review',
     ],

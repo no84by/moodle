@@ -118,6 +118,12 @@ if ($hassiteconfig) {
     $temp->add(new admin_setting_configcheckbox('allowaccountssameemail',
                     new lang_string('allowaccountssameemail', 'core_auth'),
                     new lang_string('allowaccountssameemail_desc', 'core_auth'), 0));
+    $temp->add(new admin_setting_configcheckbox(
+        'enablepasskeys',
+        new lang_string('enablepasskeys', 'core_auth'),
+        new lang_string('enablepasskeys_desc', 'core_auth'),
+        0,
+    ));
     $temp->add(new admin_setting_configcheckbox('authpreventaccountcreation', new lang_string('authpreventaccountcreation', 'admin'), new lang_string('authpreventaccountcreation_help', 'admin'), 0));
     $options = array(0 => get_string('no'), 1 => 1, 2 => 2, 3 => 3, 4 => 4, 5 => 5, 10 => 10, 20 => 20, 50 => 50);
     $temp->add(new admin_setting_configselect('limitconcurrentlogins',

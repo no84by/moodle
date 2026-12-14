@@ -5220,5 +5220,29 @@
         <KEY NAME="user_fk" TYPE="foreign" FIELDS="userid" REFTABLE="user" REFFIELDS="id"/>
       </KEYS>
     </TABLE>
+    <TABLE NAME="user_passkeys" COMMENT="Passkeys (WebAuthn discoverable credentials) users can sign in with instead of their password">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="userid" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" COMMENT="The owner of the passkey"/>
+        <FIELD NAME="credentialid" TYPE="text" NOTNULL="true" SEQUENCE="false" COMMENT="The credential id, base64url encoded"/>
+        <FIELD NAME="credentialidhash" TYPE="char" LENGTH="64" NOTNULL="true" SEQUENCE="false" COMMENT="SHA-256 of the raw credential id, hex: the lookup key"/>
+        <FIELD NAME="userhandle" TYPE="char" LENGTH="64" NOTNULL="true" SEQUENCE="false" COMMENT="Random WebAuthn user handle of the owner, hex, the same for all of the owner's passkeys"/>
+        <FIELD NAME="publickey" TYPE="text" NOTNULL="true" SEQUENCE="false" COMMENT="The credential public key, PEM"/>
+        <FIELD NAME="algorithm" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" COMMENT="COSE algorithm identifier of the public key"/>
+        <FIELD NAME="signcount" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Last signature counter seen"/>
+        <FIELD NAME="name" TYPE="char" LENGTH="255" NOTNULL="true" SEQUENCE="false" COMMENT="Name given by the user"/>
+        <FIELD NAME="aaguid" TYPE="char" LENGTH="36" NOTNULL="false" SEQUENCE="false" COMMENT="Authenticator model, informational"/>
+        <FIELD NAME="backupeligible" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0" SEQUENCE="false" COMMENT="Whether the passkey can be synced between devices"/>
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false"/>
+        <FIELD NAME="timelastused" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" SEQUENCE="false"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+        <KEY NAME="userid" TYPE="foreign" FIELDS="userid" REFTABLE="user" REFFIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="credentialidhash" UNIQUE="true" FIELDS="credentialidhash"/>
+      </INDEXES>
+    </TABLE>
   </TABLES>
 </XMLDB>

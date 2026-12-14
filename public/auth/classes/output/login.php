@@ -79,6 +79,8 @@ class login implements renderable, templatable {
     public $togglepassword;
     /** @var bool Toggle the password visibility icon for small screens only. */
     public $smallscreensonly;
+    /** @var string|null JSON options for navigator.credentials.get(), when passkey sign-in is offered. */
+    public $passkeyoptions = null;
     /** @var bool Whether $instructions was auto-filled with the sign-up fallback message. */
     private bool $instructionsfromsignupfallback = false;
     /**
@@ -153,6 +155,11 @@ class login implements renderable, templatable {
         $this->togglepassword = get_config('core', 'loginpasswordtoggle') == TOGGLE_SENSITIVE_ENABLED ||
             get_config('core', 'loginpasswordtoggle') == TOGGLE_SENSITIVE_SMALL_SCREENS_ONLY;
         $this->smallscreensonly = get_config('core', 'loginpasswordtoggle') == TOGGLE_SENSITIVE_SMALL_SCREENS_ONLY;
+
+        // Passkey sign-in. The challenge is rendered into the page and kept in this page's session.
+        if (\core_auth\passkey\manager::is_enabled()) {
+            $this->passkeyoptions = json_encode((new \core_auth\passkey\manager())->get_login_options());
+        }
     }
 
     /**
@@ -279,6 +286,8 @@ class login implements renderable, templatable {
         $data->recaptcha = $this->recaptcha;
         $data->togglepassword = $this->togglepassword;
         $data->smallscreensonly = $this->smallscreensonly;
+        $data->canusepasskeys = $this->passkeyoptions !== null;
+        $data->passkeyoptions = $this->passkeyoptions;
         $data->showloginform = get_config('core', 'showloginform') === false || get_config('core', 'showloginform');
 
         $data->hasoauth2client = $this->oauth2client !== null;
