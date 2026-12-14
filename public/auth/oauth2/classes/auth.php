@@ -441,6 +441,8 @@ class auth extends \auth_plugin_base {
         }
 
         $userinfo['username'] = trim(core_text::strtolower($userinfo['username']));
+        // Keep the issuer values: once a linked login is matched, $userinfo becomes the Moodle user record.
+        $oauthusername = $userinfo['username'];
         $oauthemail = $userinfo['email'];
 
         // Once we get here we have the user info from oauth.
@@ -524,7 +526,7 @@ class auth extends \auth_plugin_base {
         if (!$issuer->is_valid_login_domain($oauthemail)) {
             // Trigger login failed event.
             $failurereason = AUTH_LOGIN_UNAUTHORISED;
-            $event = \core\event\user_login_failed::create(['other' => ['username' => $userinfo['username'],
+            $event = \core\event\user_login_failed::create(['other' => ['username' => $oauthusername,
                                                                         'reason' => $failurereason]]);
             $event->trigger();
 

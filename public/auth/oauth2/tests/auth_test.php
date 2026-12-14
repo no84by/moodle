@@ -91,6 +91,71 @@ final class auth_test extends \advanced_testcase {
     }
 
     /**
+     * Test complete_login refuses a linked login whose email is outside the issuer login domains.
+     *
+     * @param string $authmethod Authentication method of the linked account.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('linked_login_auth_provider')]
+    public function test_complete_login_linked_login_invalid_domain(string $authmethod): void {
+        global $SESSION;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        $issuer = \core\oauth2\api::create_standard_issuer('microsoft');
+        $issuer->set('alloweddomains', 'example.org');
+        $issuer->update();
+
+        $info = [
+            'username' => 'apple',
+            'email' => 'apple@example.com',
+            'firstname' => 'Apple',
+            'lastname' => 'Fruit',
+        ];
+        $user = $this->getDataGenerator()->create_user(['auth' => $authmethod, 'email' => $info['email']]);
+        api::link_login($info, $issuer, $user->id, true);
+        $this->setUser();
+
+        $client = $this->createMock(\core\oauth2\client::class);
+        $client->method('get_raw_userinfo')->willReturn((object) $info);
+        $client->method('get_userinfo')->willReturn($info);
+        $client->method('get_issuer')->willReturn($issuer);
+        $client->expects($this->once())->method('log_out');
+
+        $auth = \core\di::get(\core\authentication::class)->get_plugin('oauth2');
+        $sink = $this->redirectEvents();
+        try {
+            $auth->complete_login($client, new \moodle_url('/'));
+            $this->fail('The login was not refused.');
+        } catch (\moodle_exception $e) {
+            // This happens as complete login is using 'redirect'.
+            $this->assertNotEmpty($e->getMessage());
+        }
+        $events = $sink->get_events();
+        $sink->close();
+
+        $loggedin = array_filter($events, fn($event) => $event instanceof \core\event\user_loggedin);
+        $this->assertEmpty($loggedin);
+        $failed = array_values(array_filter($events, fn($event) => $event instanceof \core\event\user_login_failed));
+        $this->assertCount(1, $failed);
+        $event = $failed[0];
+        $this->assertEquals('apple', $event->other['username']);
+        $this->assertEquals(AUTH_LOGIN_UNAUTHORISED, $event->other['reason']);
+        $this->assertStringContainsString(get_string('loginerror_invaliddomain', 'auth_oauth2'), $SESSION->loginerrormsg);
+    }
+
+    /**
+     * Data provider for test_complete_login_linked_login_invalid_domain.
+     *
+     * @return array
+     */
+    public static function linked_login_auth_provider(): array {
+        return [
+            'manual account' => ['manual'],
+            'oauth2 account' => ['oauth2'],
+        ];
+    }
+
+    /**
      *  Test case for checking the email greetings in the password change information email.
      */
     public function test_email_greetings(): void {
