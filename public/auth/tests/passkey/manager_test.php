@@ -1,0 +1,433 @@
+<?php
+// This file is part of Moodle - http://moodle.org/
+//
+// Moodle is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Moodle is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+
+namespace core_auth\passkey;
+
+use core_auth\tests\passkey_authenticator;
+use PHPUnit\Framework\Attributes\CoversClass;
+
+/**
+ * Tests for the passkey manager, with real WebAuthn signatures checked by the real library.
+ *
+ * @package    core_auth
+ * @copyright  2026 no84by
+ * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
+ */
+#[CoversClass(manager::class)]
+final class manager_test extends \advanced_testcase {
+    #[\Override]
+    protected function setUp(): void {
+        global $CFG;
+        parent::setUp();
+        require_once($CFG->libdir . '/authlib.php');
+        $this->resetAfterTest();
+        set_config('enablepasskeys', 1);
+    }
+
+    /**
+     * Registers a passkey for the user, as the current user.
+     *
+     * @param \stdClass $user
+     * @param passkey_authenticator $authenticator
+     * @return \stdClass The passkey record.
+     */
+    private function register(\stdClass $user, passkey_authenticator $authenticator): \stdClass {
+        $this->setUser($user);
+        $manager = new manager();
+        return $manager->register($user, $authenticator->create($manager->get_registration_options($user)), 'Laptop');
+    }
+
+    /**
+     * Signs in with the authenticator.
+     *
+     * @param passkey_authenticator $authenticator
+     * @param int|null $failurereason
+     * @param int $flags
+     * @param string|null $userhandle
+     * @return \stdClass|false
+     */
+    private function login(
+        passkey_authenticator $authenticator,
+        ?int &$failurereason = null,
+        int $flags = passkey_authenticator::FLAG_UP | passkey_authenticator::FLAG_UV,
+        ?string $userhandle = null,
+    ): \stdClass|false {
+        $this->setUser(null);
+        $manager = new manager();
+        $response = $authenticator->get($manager->get_login_options(), $flags, $userhandle);
+        return $manager->authenticate($response, \core\session\manager::get_login_token(), $failurereason);
+    }
+
+    public function test_register_and_login(): void {
+        global $DB;
+        $user = $this->getDataGenerator()->create_user();
+        $authenticator = new passkey_authenticator();
+
+        $sink = $this->redirectEmails();
+        $events = $this->redirectEvents();
+        $passkey = $this->register($user, $authenticator);
+        $this->assertSame(1, $sink->count());
+        $this->assertInstanceOf(\core\event\user_passkey_created::class, $events->get_events()[0]);
+        $this->assertSame(-7, (int) $passkey->algorithm);
+        $this->assertSame(64, strlen($passkey->userhandle));
+        $this->assertNotSame((string) $user->id, hex2bin($passkey->userhandle));
+
+        $authenticator->signcount = 5;
+        $result = $this->login($authenticator, $failurereason);
+        $this->assertSame((int) $user->id, (int) $result->id);
+        $this->assertSame(AUTH_LOGIN_OK, $failurereason);
+        $record = $DB->get_record('user_passkeys', ['id' => $passkey->id]);
+        $this->assertSame(5, (int) $record->signcount);
+        $this->assertGreaterThan(0, (int) $record->timelastused);
+    }
+
+    public function test_second_passkey_shares_the_user_handle(): void {
+        $user = $this->getDataGenerator()->create_user();
+        $first = $this->register($user, new passkey_authenticator());
+        $second = $this->register($user, new passkey_authenticator());
+        $this->assertSame($first->userhandle, $second->userhandle);
+    }
+
+    public function test_first_passkeys_from_two_sessions_both_work(): void {
+        global $SESSION;
+        $user = $this->getDataGenerator()->create_user();
+        $this->setUser($user);
+        $manager = new manager();
+        $laptop = new passkey_authenticator();
+        $phone = new passkey_authenticator();
+
+        // Two sessions open the page before either has a passkey, so each issues its own new handle.
+        $laptopoptions = $manager->get_registration_options($user);
+        $laptopsession = clone $SESSION;
+        $SESSION = new \stdClass();
+        $phoneoptions = $manager->get_registration_options($user);
+        $manager->register($user, $phone->create($phoneoptions), 'Phone');
+
+        $SESSION = $laptopsession;
+        $manager->register($user, $laptop->create($laptopoptions), 'Laptop');
+
+        $this->assertNotFalse($this->login($laptop));
+        $this->assertNotFalse($this->login($phone));
+    }
+
+    public function test_malformed_client_data_fails_cleanly(): void {
+        $this->setUser(null);
+        $manager = new manager();
+        $manager->get_login_options();
+        $response = json_encode([
+            'id' => base64_encode('x'),
+            'clientDataJSON' => base64_encode(json_encode(['challenge' => ['x'], 'origin' => 'https://www.example.com'])),
+            'authenticatorData' => base64_encode('x'),
+            'signature' => base64_encode('x'),
+            'userHandle' => '',
+        ]);
+        $this->assertFalse($manager->authenticate($response, \core\session\manager::get_login_token(), $failurereason));
+        $this->assertSame(AUTH_LOGIN_FAILED, $failurereason);
+    }
+
+    public function test_challenge_is_used_once(): void {
+        $user = $this->getDataGenerator()->create_user();
+        $authenticator = new passkey_authenticator();
+        $this->register($user, $authenticator);
+
+        $this->setUser(null);
+        $manager = new manager();
+        $response = $authenticator->get($manager->get_login_options());
+        $this->assertNotFalse($manager->authenticate($response, \core\session\manager::get_login_token()));
+        $this->assertFalse($manager->authenticate($response, \core\session\manager::get_login_token()));
+    }
+
+    public function test_registration_challenge_cannot_log_in(): void {
+        $user = $this->getDataGenerator()->create_user();
+        $authenticator = new passkey_authenticator();
+        $this->register($user, $authenticator);
+
+        // Both challenges live in the same (logged out) session, so only their purpose tells them apart.
+        $this->setUser(null);
+        $manager = new manager();
+        $manager->get_login_options();
+        $response = $authenticator->get($manager->get_registration_options($user));
+        $this->assertFalse($manager->authenticate($response, \core\session\manager::get_login_token()));
+    }
+
+    public function test_login_refuses_another_origin(): void {
+        $user = $this->getDataGenerator()->create_user();
+        $authenticator = new passkey_authenticator();
+        $this->register($user, $authenticator);
+
+        // Another service on the same host.
+        $authenticator->origin = 'https://www.example.com:8443';
+        $this->assertFalse($this->login($authenticator));
+    }
+
+    public function test_registration_refuses_another_origin(): void {
+        $user = $this->getDataGenerator()->create_user();
+        $this->expectException(\moodle_exception::class);
+        $this->register($user, new passkey_authenticator('www.example.com', 'https://www.example.com:8443'));
+    }
+
+    public function test_login_refuses_another_rp_id(): void {
+        $user = $this->getDataGenerator()->create_user();
+        $authenticator = new passkey_authenticator();
+        $this->register($user, $authenticator);
+
+        $authenticator->rpid = 'example.org';
+        $this->assertFalse($this->login($authenticator));
+    }
+
+    public function test_login_requires_user_verification(): void {
+        $user = $this->getDataGenerator()->create_user();
+        $authenticator = new passkey_authenticator();
+        $this->register($user, $authenticator);
+
+        $this->assertFalse($this->login($authenticator, $failurereason, passkey_authenticator::FLAG_UP));
+        $this->assertSame(AUTH_LOGIN_FAILED, $failurereason);
+    }
+
+    public function test_registration_requires_user_verification(): void {
+        $user = $this->getDataGenerator()->create_user();
+        $this->setUser($user);
+        $manager = new manager();
+        $authenticator = new passkey_authenticator();
+        $this->expectException(\moodle_exception::class);
+        $manager->register(
+            $user,
+            $authenticator->create($manager->get_registration_options($user), passkey_authenticator::FLAG_UP),
+            'Laptop',
+        );
+    }
+
+    public function test_login_refuses_a_counter_going_back(): void {
+        $user = $this->getDataGenerator()->create_user();
+        $authenticator = new passkey_authenticator();
+        $this->register($user, $authenticator);
+
+        $authenticator->signcount = 10;
+        $this->assertNotFalse($this->login($authenticator));
+        $authenticator->signcount = 9;
+        $this->assertFalse($this->login($authenticator));
+    }
+
+    public function test_synced_passkey_with_zero_counter(): void {
+        $user = $this->getDataGenerator()->create_user();
+        $authenticator = new passkey_authenticator();
+        $this->register($user, $authenticator);
+
+        $this->assertNotFalse($this->login($authenticator));
+        $this->assertNotFalse($this->login($authenticator));
+    }
+
+    public function test_login_refuses_another_users_handle(): void {
+        $user = $this->getDataGenerator()->create_user();
+        $authenticator = new passkey_authenticator();
+        $this->register($user, $authenticator);
+
+        $failed = get_user_preferences('login_failed_count_since_success', 0, $user);
+        $this->assertFalse($this->login($authenticator, $failurereason, userhandle: random_bytes(32)));
+        $this->assertSame(AUTH_LOGIN_FAILED, $failurereason);
+        $this->assertGreaterThan($failed, get_user_preferences('login_failed_count_since_success', 0, $user->id));
+    }
+
+    public function test_login_refuses_an_unknown_passkey(): void {
+        $events = $this->redirectEvents();
+        $this->assertFalse($this->login(new passkey_authenticator(), $failurereason));
+        $this->assertSame(AUTH_LOGIN_FAILED, $failurereason);
+        $this->assertInstanceOf(\core\event\user_login_failed::class, $events->get_events()[0]);
+    }
+
+    public function test_login_refuses_a_bad_login_token(): void {
+        $user = $this->getDataGenerator()->create_user();
+        $authenticator = new passkey_authenticator();
+        $this->register($user, $authenticator);
+
+        $this->setUser(null);
+        $manager = new manager();
+        $this->assertFalse($manager->authenticate($authenticator->get($manager->get_login_options()), 'wrong'));
+    }
+
+    public function test_login_refuses_a_suspended_user(): void {
+        global $DB;
+        $user = $this->getDataGenerator()->create_user();
+        $authenticator = new passkey_authenticator();
+        $this->register($user, $authenticator);
+
+        $DB->set_field('user', 'suspended', 1, ['id' => $user->id]);
+        $this->assertFalse($this->login($authenticator, $failurereason));
+        $this->assertSame(AUTH_LOGIN_SUSPENDED, $failurereason);
+    }
+
+    public function test_login_refuses_an_unconfirmed_user(): void {
+        global $DB;
+        $user = $this->getDataGenerator()->create_user();
+        $authenticator = new passkey_authenticator();
+        $this->register($user, $authenticator);
+
+        $DB->set_field('user', 'confirmed', 0, ['id' => $user->id]);
+        $this->assertFalse($this->login($authenticator));
+    }
+
+    public function test_login_refuses_a_locked_out_user(): void {
+        $user = $this->getDataGenerator()->create_user();
+        $authenticator = new passkey_authenticator();
+        $this->register($user, $authenticator);
+
+        set_config('lockoutthreshold', 1);
+        login_lock_account($user);
+        $this->assertFalse($this->login($authenticator, $failurereason));
+        $this->assertSame(AUTH_LOGIN_LOCKOUT, $failurereason);
+    }
+
+    public function test_login_refuses_an_auth_method_without_passkeys(): void {
+        global $DB;
+        $user = $this->getDataGenerator()->create_user();
+        $authenticator = new passkey_authenticator();
+        $this->register($user, $authenticator);
+
+        $DB->set_field('user', 'auth', 'nologin', ['id' => $user->id]);
+        $this->assertFalse($this->login($authenticator, $failurereason));
+        $this->assertSame(AUTH_LOGIN_NOUSER, $failurereason);
+    }
+
+    public function test_disabled_feature(): void {
+        $user = $this->getDataGenerator()->create_user();
+        $authenticator = new passkey_authenticator();
+        $this->register($user, $authenticator);
+
+        set_config('enablepasskeys', 0);
+        $this->assertFalse(manager::is_enabled());
+        $this->assertFalse(manager::user_can_use($user));
+        $this->assertFalse($this->login($authenticator));
+    }
+
+    public function test_only_offered_in_a_secure_context(): void {
+        global $CFG;
+        $this->assertTrue(manager::is_enabled());
+
+        $CFG->wwwroot = 'http://www.example.com/moodle';
+        $this->assertFalse(manager::is_enabled());
+
+        $CFG->wwwroot = 'http://localhost/moodle';
+        $this->assertTrue(manager::is_enabled());
+    }
+
+    public function test_guest_cannot_use_passkeys(): void {
+        $this->assertFalse(manager::user_can_use(guest_user()));
+    }
+
+    public function test_no_registration_while_logged_in_as(): void {
+        $this->setAdminUser();
+        $user = $this->getDataGenerator()->create_user();
+        \core\session\manager::loginas($user->id, \core\context\system::instance());
+        $manager = new manager();
+        $authenticator = new passkey_authenticator();
+        $this->expectException(\moodle_exception::class);
+        $manager->register($user, $authenticator->create($manager->get_registration_options($user)), 'Laptop');
+    }
+
+    public function test_can_manage(): void {
+        $user = $this->getDataGenerator()->create_user();
+        $other = $this->getDataGenerator()->create_user();
+        $admin = get_admin();
+
+        $this->setUser($user);
+        $this->assertTrue(manager::can_manage($user));
+        $this->assertFalse(manager::can_manage($other));
+        $this->assertFalse(manager::can_manage($admin));
+
+        $managerrole = $this->getDataGenerator()->create_role();
+        assign_capability('moodle/user:update', CAP_ALLOW, $managerrole, \core\context\system::instance());
+        role_assign($managerrole, $user->id, \core\context\system::instance());
+        accesslib_clear_all_caches_for_unit_testing();
+        $this->assertTrue(manager::can_manage($other));
+        $this->assertFalse(manager::can_manage($admin));
+
+        $this->setAdminUser();
+        $this->assertTrue(manager::can_manage($user));
+    }
+
+    public function test_delete_passkey(): void {
+        global $DB;
+        $user = $this->getDataGenerator()->create_user();
+        $authenticator = new passkey_authenticator();
+        $passkey = $this->register($user, $authenticator);
+
+        $sink = $this->redirectEmails();
+        $events = $this->redirectEvents();
+        (new manager())->delete_passkey($user, $passkey->id);
+        $this->assertFalse($DB->record_exists('user_passkeys', ['id' => $passkey->id]));
+        $this->assertSame(1, $sink->count());
+        $this->assertInstanceOf(\core\event\user_passkey_deleted::class, $events->get_events()[0]);
+        $this->assertFalse($this->login($authenticator));
+    }
+
+    public function test_forgotten_password_reset_revokes_passkeys(): void {
+        global $DB;
+        $user = $this->getDataGenerator()->create_user();
+        $authenticator = new passkey_authenticator();
+        $this->register($user, $authenticator);
+
+        \core\event\user_password_updated::create_from_user($user, true)->trigger();
+        $this->assertFalse($DB->record_exists('user_passkeys', ['userid' => $user->id]));
+        $this->assertFalse($this->login($authenticator));
+    }
+
+    public function test_password_set_by_someone_else_revokes_passkeys(): void {
+        global $DB;
+        $user = $this->getDataGenerator()->create_user();
+        $this->register($user, new passkey_authenticator());
+
+        $this->setAdminUser();
+        \core\event\user_password_updated::create_from_user($user)->trigger();
+        $this->assertFalse($DB->record_exists('user_passkeys', ['userid' => $user->id]));
+    }
+
+    public function test_own_password_change_keeps_passkeys(): void {
+        global $DB;
+        $user = $this->getDataGenerator()->create_user();
+        $this->register($user, new passkey_authenticator());
+
+        \core\event\user_password_updated::create_from_user($user)->trigger();
+        $this->assertTrue($DB->record_exists('user_passkeys', ['userid' => $user->id]));
+    }
+
+    public function test_registration_form_counts_a_wrong_password(): void {
+        $user = $this->getDataGenerator()->create_user(['password' => 'Right1!pass']);
+        $this->setUser($user);
+        set_config('lockoutthreshold', 2);
+
+        $submit = ['name' => 'Laptop', 'currentpassword' => 'wrong', 'credential' => '{}'];
+        \core_auth\form\passkey_form::mock_submit($submit);
+        $this->assertNull((new \core_auth\form\passkey_form())->get_data());
+        $this->assertEquals(1, get_user_preferences('login_failed_count_since_success', 0, $user->id));
+
+        \core_auth\form\passkey_form::mock_submit($submit);
+        $this->assertNull((new \core_auth\form\passkey_form())->get_data());
+        $this->assertTrue(login_is_lockedout(\core_user::get_user($user->id)));
+
+        // Even the right password is refused while the account is locked out.
+        \core_auth\form\passkey_form::mock_submit(['currentpassword' => 'Right1!pass'] + $submit);
+        $this->assertNull((new \core_auth\form\passkey_form())->get_data());
+    }
+
+    public function test_delete_user_deletes_passkeys(): void {
+        global $DB;
+        $user = $this->getDataGenerator()->create_user();
+        $this->register($user, new passkey_authenticator());
+        $this->setAdminUser();
+        delete_user($user);
+        $this->assertFalse($DB->record_exists('user_passkeys', ['userid' => $user->id]));
+    }
+}

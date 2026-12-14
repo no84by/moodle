@@ -3645,6 +3645,9 @@ function delete_user(stdClass $user) {
     // Purge user preferences.
     $DB->delete_records('user_preferences', array('userid' => $user->id));
 
+    // Delete the user's passkeys.
+    \core_auth\passkey\manager::delete_user_passkeys($user->id);
+
     // Purge user extra profile info.
     $DB->delete_records('user_info_data', array('userid' => $user->id));
 

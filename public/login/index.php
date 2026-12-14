@@ -143,6 +143,20 @@ if ($frm && isset($frm->username)) {
 
     if ($user) {
         // The auth plugin has already provided the user via the loginpage_hook() called above.
+    } else if (!empty($frm->passkeycredential) && \core_auth\passkey\manager::is_enabled()) {
+        // Sign-in with a passkey: the assertion replaces the username and password.
+        $user = (new \core_auth\passkey\manager())->authenticate(
+            (string) $frm->passkeycredential,
+            (string) ($frm->logintoken ?? ''),
+            $errorcode,
+        );
+        if ($user) {
+            $frm->username = $user->username;
+            $frm->password = '';
+        } else {
+            // One answer for every failure, so that the account's state is not revealed.
+            $errorcode = AUTH_LOGIN_FAILED;
+        }
     } else if (($frm->username == 'guest') && empty($CFG->guestloginbutton)) {
         // Can't log in as guest if guest button is disabled.
         $user = false;

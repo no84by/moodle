@@ -28,7 +28,11 @@ defined('MOODLE_INTERNAL') || die();
 
 use context;
 use core_privacy\local\metadata\collection;
+use core_privacy\local\request\approved_contextlist;
+use core_privacy\local\request\approved_userlist;
+use core_privacy\local\request\contextlist;
 use core_privacy\local\request\transform;
+use core_privacy\local\request\userlist;
 use core_privacy\local\request\writer;
 
 /**
@@ -41,6 +45,8 @@ use core_privacy\local\request\writer;
  */
 class provider implements
     \core_privacy\local\metadata\provider,
+    \core_privacy\local\request\core_userlist_provider,
+    \core_privacy\local\request\subsystem\provider,
     \core_privacy\local\request\user_preference_provider {
 
     /**
@@ -60,6 +66,15 @@ class provider implements
         $collection->add_user_preference('login_lockout', 'privacy:metadata:userpref:loginlockout');
         $collection->add_user_preference('login_lockout_ignored', 'privacy:metadata:userpref:loginlockoutignored');
         $collection->add_user_preference('login_lockout_secret', 'privacy:metadata:userpref:loginlockoutsecret');
+
+        $collection->add_database_table('user_passkeys', [
+            'userid' => 'privacy:metadata:user_passkeys:userid',
+            'name' => 'privacy:metadata:user_passkeys:name',
+            'aaguid' => 'privacy:metadata:user_passkeys:aaguid',
+            'backupeligible' => 'privacy:metadata:user_passkeys:backupeligible',
+            'timecreated' => 'privacy:metadata:user_passkeys:timecreated',
+            'timelastused' => 'privacy:metadata:user_passkeys:timelastused',
+        ], 'privacy:metadata:user_passkeys');
 
         return $collection;
     }
@@ -100,4 +115,102 @@ class provider implements
         }
     }
 
+    /**
+     * Returns the user context of a user who has passkeys.
+     *
+     * @param int $userid
+     * @return contextlist
+     */
+    public static function get_contexts_for_userid(int $userid): contextlist {
+        $contextlist = new contextlist();
+        $sql = "SELECT ctx.id
+                  FROM {context} ctx
+                  JOIN {user_passkeys} p ON p.userid = ctx.instanceid AND ctx.contextlevel = :contextlevel
+                 WHERE p.userid = :userid";
+        $contextlist->add_from_sql($sql, ['contextlevel' => CONTEXT_USER, 'userid' => $userid]);
+        return $contextlist;
+    }
+
+    /**
+     * Adds the owner of a user context, if they have passkeys.
+     *
+     * @param userlist $userlist
+     */
+    public static function get_users_in_context(userlist $userlist) {
+        $context = $userlist->get_context();
+        if (!$context instanceof \core\context\user) {
+            return;
+        }
+        $userlist->add_from_sql(
+            'userid',
+            "SELECT userid FROM {user_passkeys} WHERE userid = :userid",
+            ['userid' => $context->instanceid],
+        );
+    }
+
+    /**
+     * Exports the user's passkeys, without their key material.
+     *
+     * @param approved_contextlist $contextlist
+     */
+    public static function export_user_data(approved_contextlist $contextlist) {
+        global $DB;
+        $userid = $contextlist->get_user()->id;
+        foreach ($contextlist->get_contexts() as $context) {
+            if (!$context instanceof \core\context\user || $context->instanceid != $userid) {
+                continue;
+            }
+            $passkeys = $DB->get_records('user_passkeys', ['userid' => $userid], 'timecreated, id');
+            $data = array_map(fn($passkey) => (object) [
+                'name' => $passkey->name,
+                'aaguid' => $passkey->aaguid,
+                'backupeligible' => transform::yesno($passkey->backupeligible),
+                'timecreated' => transform::datetime($passkey->timecreated),
+                'timelastused' => $passkey->timelastused ? transform::datetime($passkey->timelastused) : null,
+            ], array_values($passkeys));
+            if ($data) {
+                writer::with_context($context)->export_data(
+                    [get_string('passkeys', 'core_auth')],
+                    (object) ['passkeys' => $data],
+                );
+            }
+        }
+    }
+
+    /**
+     * Deletes the passkeys of the owner of a user context.
+     *
+     * @param context $context
+     */
+    public static function delete_data_for_all_users_in_context(context $context) {
+        if ($context instanceof \core\context\user) {
+            \core_auth\passkey\manager::delete_user_passkeys($context->instanceid);
+        }
+    }
+
+    /**
+     * Deletes the user's passkeys.
+     *
+     * @param approved_contextlist $contextlist
+     */
+    public static function delete_data_for_user(approved_contextlist $contextlist) {
+        $userid = $contextlist->get_user()->id;
+        foreach ($contextlist->get_contexts() as $context) {
+            if ($context instanceof \core\context\user && $context->instanceid == $userid) {
+                \core_auth\passkey\manager::delete_user_passkeys($userid);
+            }
+        }
+    }
+
+    /**
+     * Deletes the passkeys of the approved users in a user context.
+     *
+     * @param approved_userlist $userlist
+     */
+    public static function delete_data_for_users(approved_userlist $userlist) {
+        $context = $userlist->get_context();
+        if ($context instanceof \core\context\user && in_array($context->instanceid, $userlist->get_userids())) {
+            \core_auth\passkey\manager::delete_user_passkeys($context->instanceid);
+        }
+    }
 }

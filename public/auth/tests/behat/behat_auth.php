@@ -77,4 +77,48 @@ class behat_auth extends behat_base {
     public function i_log_out() {
         $this->execute('behat_general::i_visit', [new moodle_url('/auth/tests/behat/logout.php')]);
     }
+
+    /**
+     * Adds a virtual passkey authenticator to the browser, which approves every request with user verification.
+     *
+     * Uses the WebAuthn extension of WebDriver, which Chrome supports. This is a platform authenticator, such as
+     * a phone or a laptop.
+     *
+     * @Given I add a virtual passkey authenticator
+     */
+    public function i_add_a_virtual_passkey_authenticator(): void {
+        $this->add_virtual_authenticator('internal');
+    }
+
+    /**
+     * Adds a virtual USB security key to the browser, which approves every request with its PIN.
+     *
+     * @Given I add a virtual USB security key
+     */
+    public function i_add_a_virtual_usb_security_key(): void {
+        $this->add_virtual_authenticator('usb');
+    }
+
+    /**
+     * Adds a virtual WebAuthn authenticator through the WebDriver WebAuthn extension.
+     *
+     * @param string $transport The authenticator transport: internal or usb.
+     */
+    protected function add_virtual_authenticator(string $transport): void {
+        if (!$this->running_javascript()) {
+            throw new \Behat\Mink\Exception\DriverException('Passkeys need a JavaScript enabled browser.');
+        }
+        $this->getSession()->getDriver()->getWebDriver()->executeCustomCommand(
+            '/session/:sessionId/webauthn/authenticator',
+            'POST',
+            [
+                'protocol' => 'ctap2',
+                'transport' => $transport,
+                'hasResidentKey' => true,
+                'hasUserVerification' => true,
+                'isUserConsenting' => true,
+                'isUserVerified' => true,
+            ],
+        );
+    }
 }

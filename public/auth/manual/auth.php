@@ -110,6 +110,16 @@ class auth_plugin_manual extends auth_plugin_base {
     }
 
     /**
+     * Manual accounts are verified by Moodle itself, so they may sign in with a passkey.
+     *
+     * @return bool
+     */
+    #[\Override]
+    public function supports_passkeys(): bool {
+        return true;
+    }
+
+    /**
      * Returns true if this authentication plugin can change the user's
      * password.
      *

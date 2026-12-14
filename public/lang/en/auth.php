@@ -93,6 +93,8 @@ The confirmation link will expire in <strong>10 minutes</strong>.
 {$a->supportemail}';
 $string['emailupdatesuccess'] = 'Email address of user <em>{$a->fullname}</em> was successfully updated to <em>{$a->email}</em>.';
 $string['emailupdatetitle'] = 'Confirmation of email update at {$a->site}';
+$string['enablepasskeys'] = 'Allow sign-in with a passkey';
+$string['enablepasskeys_desc'] = 'People whose authentication method supports it (such as manual accounts) can add passkeys under Preferences and sign in with them instead of typing their password. Their password keeps working. Passkeys work only on sites served over https, and they are tied to the site\'s host name: changing the host name makes existing passkeys stop working.';
 $string['errormaxconsecutiveidentchars'] = 'Passwords must have at most {$a} consecutive identical characters.';
 $string['errorminpassworddigits'] = 'Passwords must have at least {$a} digit(s).';
 $string['errorminpasswordlength'] = 'Passwords must be at least {$a} characters long.';
@@ -104,6 +106,8 @@ $string['errorpasswordupdate'] = 'Error updating password, password not changed'
 $string['eventuserloggedin'] = 'User has logged in';
 $string['eventuserloggedinas'] = 'User logged in as another user';
 $string['eventuserloginfailed'] = 'User login failed';
+$string['eventuserpasskeycreated'] = 'Passkey added';
+$string['eventuserpasskeydeleted'] = 'Passkey removed';
 $string['forcechangepassword'] = 'Force change password';
 $string['forcechangepasswordfirst_help'] = 'Force users to change password on their first login to Moodle.';
 $string['forcechangepassword_help'] = 'Force users to change password on their next login to Moodle.';
@@ -140,10 +144,46 @@ $string['noprofileedit'] = 'Profile can not be edited';
 $string['ntlmsso_attempting'] = 'Attempting Single Sign On via NTLM...';
 $string['ntlmsso_failed'] = 'Auto-login failed, try the normal login page...';
 $string['ntlmsso_isdisabled'] = 'New Technology LAN Manager (NTLM) SSO is disabled.';
+$string['passkeyadd'] = 'Add a passkey';
+$string['passkeyaddedemail'] = 'Hi,
+
+A passkey named "{$a->name}" was added to your account on {$a->sitename}. It can be used to sign in instead of your password.
+
+If you did not add it, remove it at {$a->url} and change your password.';
+$string['passkeyaddedemailsubject'] = '{$a->sitename}: a passkey was added to your account';
+$string['passkeyaddhelp'] = 'Your device will ask you to confirm with your fingerprint, face, screen lock or PIN. Enter your current password first to confirm it\'s you.';
+$string['passkeycreated'] = 'Added';
+$string['passkeydelete'] = 'Remove';
+$string['passkeydeleteconfirm'] = 'Remove the passkey "{$a}"? It will no longer work for signing in.';
+$string['passkeyexists'] = 'This passkey is already registered.';
+$string['passkeyinvalid'] = 'The passkey could not be verified. Please try again.';
+$string['passkeylastused'] = 'Last used';
+$string['passkeylogin'] = 'Sign in with a passkey';
+$string['passkeyname'] = 'Passkey name';
+$string['passkeyname_help'] = 'A name that helps you recognise the passkey later, such as "Work laptop" or "Phone".';
+$string['passkeynever'] = 'Never';
+$string['passkeynone'] = 'You have no passkeys yet.';
+$string['passkeynotallowed'] = 'Passkeys are not available for this account.';
+$string['passkeynotsupported'] = 'This browser does not support passkeys.';
+$string['passkeyremovedemail'] = 'Hi,
+
+The passkey named "{$a->name}" was removed from your account on {$a->sitename}.
+
+If you did not remove it, change your password and review your passkeys at {$a->url}.';
+$string['passkeyremovedemailsubject'] = '{$a->sitename}: a passkey was removed from your account';
+$string['passkeys'] = 'Passkeys';
+$string['passkeysintro'] = 'A passkey lets you sign in with your fingerprint, face, screen lock or a security key instead of typing your password. Your password keeps working.';
 $string['passwordhandling'] = 'Password field handling';
 $string['plaintext'] = 'Plain text';
 $string['pluginnotenabled'] = 'Authentication plugin \'{$a}\' is not enabled.';
 $string['pluginnotinstalled'] = 'Authentication plugin \'{$a}\' is not installed.';
+$string['privacy:metadata:user_passkeys'] = 'Passkeys the user registered to sign in with instead of their password.';
+$string['privacy:metadata:user_passkeys:aaguid'] = 'The model of the authenticator that holds the passkey.';
+$string['privacy:metadata:user_passkeys:backupeligible'] = 'Whether the passkey can be synced between the user\'s devices.';
+$string['privacy:metadata:user_passkeys:name'] = 'The name the user gave the passkey.';
+$string['privacy:metadata:user_passkeys:timecreated'] = 'When the passkey was added.';
+$string['privacy:metadata:user_passkeys:timelastused'] = 'When the passkey was last used to sign in.';
+$string['privacy:metadata:user_passkeys:userid'] = 'The user the passkey belongs to.';
 $string['privacy:metadata:userpref:createpassword'] = 'Indicates that a password should be generated for the user';
 $string['privacy:metadata:userpref:forcepasswordchange'] = 'Indicates whether the user should change their password upon logging in';
 $string['privacy:metadata:userpref:loginfailedcount'] = 'The number of times the user failed to log in';

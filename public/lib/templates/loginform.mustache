@@ -32,6 +32,8 @@
     * forgotpasswordurl - Forgot password url,
     * hasidentityproviders - Flag, set to true to hide identity providers,
     * identityproviders - List of identity providers,
+    * canusepasskeys - Flag, set to true to offer passkey sign-in,
+    * passkeyoptions - JSON options for navigator.credentials.get(),
     * instructions - Instructions,
     * loginurl - Login url,
     * signupurl - Signup url,
@@ -57,6 +59,8 @@
         "info": "",
         "forgotpasswordurl": "http://localhost/stable_master/login/forgot_password.php",
         "hasidentityproviders": false,
+        "canusepasskeys": false,
+        "passkeyoptions": "",
         "identityproviders": [],
         "instructions": "For full access to this site, you first need to create an account.",
         "loginurl": "http://localhost/stable_master/login/index.php",
@@ -161,6 +165,17 @@
                 <button class="btn btn-primary w-100" type="submit" id="loginbtn">{{#str}}login{{/str}}</button>
             </div>
         </form>
+        {{#canusepasskeys}}
+            <form class="login-form-passkey mb-3" action="{{loginurl}}" method="post" id="passkeyloginform">
+                <input type="hidden" name="logintoken" value="{{logintoken}}">
+                <input type="hidden" name="username" value="">
+                <input type="hidden" name="passkeycredential" value="">
+                <button type="button" class="btn btn-secondary w-100" id="passkeyloginbtn"
+                    data-action="passkey-login" data-options="{{passkeyoptions}}">
+                    {{#str}}passkeylogin, core_auth{{/str}}
+                </button>
+            </form>
+        {{/canusepasskeys}}
     {{/showloginform}}
     {{#hasauthinstructions}}
         <div class="d-lg-none small mb-3">
@@ -232,6 +247,11 @@
 </div>
 
 {{#js}}
+    {{#canusepasskeys}}
+    require(['core_auth/passkey'], function(passkey) {
+        passkey.initLogin('#passkeyloginform');
+    });
+    {{/canusepasskeys}}
     {{^error}}
         {{#autofocusform}}
             require(['core_form/events'], function(FormEvent) {

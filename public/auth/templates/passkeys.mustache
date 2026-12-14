@@ -1,0 +1,69 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template core_auth/passkeys
+
+    The list of a user's passkeys.
+
+    Context variables required for this template:
+    * intro - What passkeys are.
+    * haspasskeys - Whether the user has any passkeys.
+    * passkeys - The passkeys, each with name, timecreated, timelastused and deleteurl.
+
+    Example context (json):
+    {
+        "intro": "A passkey lets you sign in without typing your password.",
+        "haspasskeys": true,
+        "passkeys": [
+            {
+                "name": "Work laptop",
+                "timecreated": "Monday, 14 December 2026, 10:00 AM",
+                "timelastused": "Never",
+                "deleteurl": "https://example.com/user/passkeys.php?delete=1&sesskey=abc"
+            }
+        ]
+    }
+}}
+<p>{{intro}}</p>
+{{#haspasskeys}}
+    <table class="table generaltable" id="passkeys">
+        <thead>
+            <tr>
+                <th scope="col">{{#str}}passkeyname, core_auth{{/str}}</th>
+                <th scope="col">{{#str}}passkeycreated, core_auth{{/str}}</th>
+                <th scope="col">{{#str}}passkeylastused, core_auth{{/str}}</th>
+                <th scope="col"><span class="visually-hidden">{{#str}}actions{{/str}}</span></th>
+            </tr>
+        </thead>
+        <tbody>
+            {{#passkeys}}
+                <tr>
+                    <td>{{name}}</td>
+                    <td>{{timecreated}}</td>
+                    <td>{{timelastused}}</td>
+                    <td>
+                        <a href="{{deleteurl}}" class="btn btn-outline-danger btn-sm"
+                            aria-label="{{#str}}passkeydelete, core_auth{{/str}}: {{name}}">{{#str}}passkeydelete, core_auth{{/str}}</a>
+                    </td>
+                </tr>
+            {{/passkeys}}
+        </tbody>
+    </table>
+{{/haspasskeys}}
+{{^haspasskeys}}
+    <p class="text-muted">{{#str}}passkeynone, core_auth{{/str}}</p>
+{{/haspasskeys}}
