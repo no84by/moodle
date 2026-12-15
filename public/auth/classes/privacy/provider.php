@@ -129,7 +129,7 @@ class provider implements
      */
     public static function get_contexts_for_userid(int $userid): contextlist {
         $contextlist = new contextlist();
-        $sql = "SELECT ctx.id
+        $sql = "SELECT DISTINCT ctx.id
                   FROM {context} ctx
                   JOIN {user_passkeys} p ON p.userid = ctx.instanceid AND ctx.contextlevel = :contextlevel
                  WHERE p.userid = :userid";
@@ -169,6 +169,8 @@ class provider implements
             $passkeys = $DB->get_records('user_passkeys', ['userid' => $userid], 'timecreated, id');
             $data = array_map(fn($passkey) => (object) [
                 'name' => $passkey->name,
+                'algorithm' => (int) $passkey->algorithm,
+                'signcount' => (int) $passkey->signcount,
                 'aaguid' => $passkey->aaguid,
                 'backupeligible' => transform::yesno($passkey->backupeligible),
                 'timecreated' => transform::datetime($passkey->timecreated),

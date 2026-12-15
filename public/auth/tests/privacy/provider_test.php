@@ -149,6 +149,7 @@ final class provider_test extends provider_testcase {
         $u1 = $this->getDataGenerator()->create_user();
         $u2 = $this->getDataGenerator()->create_user();
         $this->create_passkey($u1->id, 'Laptop');
+        $this->create_passkey($u1->id, 'Phone');
         $u1ctx = \context_user::instance($u1->id);
         $u2ctx = \context_user::instance($u2->id);
 
@@ -161,6 +162,9 @@ final class provider_test extends provider_testcase {
         $userlist = new \core_privacy\local\request\userlist($u2ctx, 'core_auth');
         provider::get_users_in_context($userlist);
         $this->assertEmpty($userlist->get_userids());
+        $syslist = new \core_privacy\local\request\userlist(\context_system::instance(), 'core_auth');
+        provider::get_users_in_context($syslist);
+        $this->assertEmpty($syslist->get_userids());
     }
 
     public function test_export_passkeys_without_key_material(): void {
@@ -176,6 +180,8 @@ final class provider_test extends provider_testcase {
         $this->assertCount(1, $data->passkeys);
         $passkey = $data->passkeys[0];
         $this->assertSame('Laptop', $passkey->name);
+        $this->assertSame(-7, $passkey->algorithm);
+        $this->assertSame(3, $passkey->signcount);
         $this->assertSame(transform::yesno(1), $passkey->backupeligible);
         foreach (['credentialid', 'credentialidhash', 'userhandle', 'publickey'] as $field) {
             $this->assertObjectNotHasProperty($field, $passkey);
@@ -190,15 +196,38 @@ final class provider_test extends provider_testcase {
         foreach ([$u1, $u2, $u3] as $user) {
             $this->create_passkey($user->id, 'Laptop');
         }
-
-        provider::delete_data_for_all_users_in_context(\context_user::instance($u1->id));
-        $this->assertFalse($DB->record_exists('user_passkeys', ['userid' => $u1->id]));
-
+        $sysctx = \context_system::instance();
+        $u1ctx = \context_user::instance($u1->id);
         $u2ctx = \context_user::instance($u2->id);
+        $u3ctx = \context_user::instance($u3->id);
+
+        // Non-user contexts must not delete any passkeys.
+        provider::delete_data_for_all_users_in_context($sysctx);
+        $this->assertTrue($DB->record_exists('user_passkeys', ['userid' => $u1->id]));
+        $this->assertTrue($DB->record_exists('user_passkeys', ['userid' => $u2->id]));
+        $this->assertTrue($DB->record_exists('user_passkeys', ['userid' => $u3->id]));
+
+        provider::delete_data_for_all_users_in_context($u1ctx);
+        $this->assertFalse($DB->record_exists('user_passkeys', ['userid' => $u1->id]));
+        $this->assertTrue($DB->record_exists('user_passkeys', ['userid' => $u2->id]));
+        $this->assertTrue($DB->record_exists('user_passkeys', ['userid' => $u3->id]));
+
+        // Wrong contexts for the approved user must not delete their passkeys or another user's passkeys.
+        provider::delete_data_for_user(
+            new \core_privacy\local\request\approved_contextlist($u2, 'core_auth', [$u3ctx->id, $sysctx->id]),
+        );
+        $this->assertTrue($DB->record_exists('user_passkeys', ['userid' => $u2->id]));
+        $this->assertTrue($DB->record_exists('user_passkeys', ['userid' => $u3->id]));
+
         provider::delete_data_for_user(new \core_privacy\local\request\approved_contextlist($u2, 'core_auth', [$u2ctx->id]));
         $this->assertFalse($DB->record_exists('user_passkeys', ['userid' => $u2->id]));
+        $this->assertTrue($DB->record_exists('user_passkeys', ['userid' => $u3->id]));
 
-        $u3ctx = \context_user::instance($u3->id);
+        // Non-matching user IDs or non-user contexts in approved_userlist must not delete passkeys.
+        provider::delete_data_for_users(new \core_privacy\local\request\approved_userlist($u3ctx, 'core_auth', [$u2->id]));
+        provider::delete_data_for_users(new \core_privacy\local\request\approved_userlist($sysctx, 'core_auth', [$u3->id]));
+        $this->assertTrue($DB->record_exists('user_passkeys', ['userid' => $u3->id]));
+
         provider::delete_data_for_users(new \core_privacy\local\request\approved_userlist($u3ctx, 'core_auth', [$u3->id]));
         $this->assertFalse($DB->record_exists('user_passkeys', ['userid' => $u3->id]));
     }
