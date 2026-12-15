@@ -105,4 +105,95 @@ final class settings_navigation_test extends \advanced_testcase {
         $preferencenode = $settingsnav->find('userviewingsettings' . $persontoview->id, null);
         $this->assertTrue($settingsnav->can_view_user_preferences($persontoview->id));
     }
+
+    /**
+     * Test that the Passkeys preferences link appears whenever passkeys can be managed.
+     */
+    public function test_passkeys_link_in_user_preferences(): void {
+        global $DB, $PAGE, $SITE;
+        $this->resetAfterTest();
+
+        $PAGE->set_url('/');
+        $PAGE->set_course($SITE);
+
+        $user = $this->getDataGenerator()->create_user();
+        $other = $this->getDataGenerator()->create_user();
+
+        $findownlink = function () use ($user): ?\navigation_node {
+            $settingsnav = new exposed_settings_navigation();
+            $settingsnav->initialise();
+            $prefs = $settingsnav->find('usercurrentsettings', null);
+            $node = $prefs ? $prefs->find('passkeys', \navigation_node::TYPE_SETTING) : false;
+            return $node ?: null;
+        };
+
+        $findotherlink = function () use ($other): ?\navigation_node {
+            $settingsnav = new exposed_settings_navigation();
+            $settingsnav->initialise();
+            $settingsnav->extend_for_user($other->id);
+            $prefs = $settingsnav->find('userviewingsettings' . $other->id, null);
+            $node = $prefs ? $prefs->find('passkeys', \navigation_node::TYPE_SETTING) : false;
+            return $node ?: null;
+        };
+
+        // Own user with passkeys enabled and none registered sees /user/passkeys.php.
+        set_config('enablepasskeys', 1);
+        $this->setUser($user);
+        $node = $findownlink();
+        $this->assertNotNull($node);
+        $this->assertSame('/user/passkeys.php', $node->action->out_as_local_url(false));
+
+        // Own user with passkeys disabled and none registered does not see the link.
+        set_config('enablepasskeys', 0);
+        $this->assertNull($findownlink());
+
+        // Own user with an existing passkey still sees the link when passkeys are disabled.
+        $DB->insert_record('user_passkeys', (object) [
+            'userid' => $user->id,
+            'credentialid' => 'cred-user',
+            'credentialidhash' => hash('sha256', 'cred-user'),
+            'userhandle' => bin2hex(random_bytes(32)),
+            'publickey' => 'PEM',
+            'algorithm' => -7,
+            'signcount' => 0,
+            'name' => 'Laptop',
+            'aaguid' => '00000000-0000-0000-0000-000000000000',
+            'backupeligible' => 0,
+            'timecreated' => time(),
+            'timelastused' => 0,
+        ]);
+        $node = $findownlink();
+        $this->assertNotNull($node);
+        $this->assertSame('/user/passkeys.php', $node->action->out_as_local_url(false));
+
+        // Own user with an existing passkey still sees the link when auth no longer supports passkeys.
+        set_config('enablepasskeys', 1);
+        $DB->set_field('user', 'auth', 'nologin', ['id' => $user->id]);
+        $this->setUser($DB->get_record('user', ['id' => $user->id]));
+        $node = $findownlink();
+        $this->assertNotNull($node);
+        $this->assertSame('/user/passkeys.php', $node->action->out_as_local_url(false));
+
+        // Admin viewing another user sees the link only when that user has a passkey.
+        $this->setAdminUser();
+        $this->assertNull($findotherlink());
+
+        $DB->insert_record('user_passkeys', (object) [
+            'userid' => $other->id,
+            'credentialid' => 'cred-other',
+            'credentialidhash' => hash('sha256', 'cred-other'),
+            'userhandle' => bin2hex(random_bytes(32)),
+            'publickey' => 'PEM',
+            'algorithm' => -7,
+            'signcount' => 0,
+            'name' => 'Phone',
+            'aaguid' => '00000000-0000-0000-0000-000000000000',
+            'backupeligible' => 0,
+            'timecreated' => time(),
+            'timelastused' => 0,
+        ]);
+        $node = $findotherlink();
+        $this->assertNotNull($node);
+        $this->assertSame('/user/passkeys.php?id=' . $other->id, $node->action->out_as_local_url(false));
+    }
 }

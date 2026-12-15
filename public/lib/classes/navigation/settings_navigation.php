@@ -1196,10 +1196,16 @@ class settings_navigation extends navigation_node {
         }
 
         // Passkeys link.
-        if ($currentuser && \core_auth\passkey\manager::user_can_use($user) && \core_auth\passkey\manager::can_manage($user)) {
+        if (
+            \core_auth\passkey\manager::can_manage($user) &&
+            (
+                ($currentuser && \core_auth\passkey\manager::user_can_use($user)) ||
+                $DB->record_exists('user_passkeys', ['userid' => $user->id])
+            )
+        ) {
             $useraccount->add(
                 get_string('passkeys', 'core_auth'),
-                new url('/user/passkeys.php'),
+                new url('/user/passkeys.php', $currentuser ? [] : ['id' => $user->id]),
                 self::TYPE_SETTING,
                 null,
                 'passkeys',
