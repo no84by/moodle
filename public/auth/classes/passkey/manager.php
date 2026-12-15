@@ -371,6 +371,25 @@ class manager {
     }
 
     /**
+     * Returns the passkeys of a user for the core_auth/passkeys template.
+     *
+     * @param stdClass $user The owner of the passkeys.
+     * @param \moodle_url $pageurl The page that lists them, which also removes them.
+     * @return array[]
+     */
+    public function export_passkeys(stdClass $user, \moodle_url $pageurl): array {
+        return array_map(fn(stdClass $passkey): array => [
+            // The template escapes the name.
+            'name' => format_string($passkey->name, true, ['escape' => false]),
+            'timecreated' => userdate($passkey->timecreated),
+            'timelastused' => $passkey->timelastused
+                ? userdate($passkey->timelastused)
+                : get_string('passkeynever', 'core_auth'),
+            'deleteurl' => (new \moodle_url($pageurl, ['delete' => $passkey->id, 'sesskey' => sesskey()]))->out(false),
+        ], array_values($this->get_user_passkeys($user->id)));
+    }
+
+    /**
      * Deletes one passkey of a user.
      *
      * The caller must have checked the sesskey and the permission to manage the user's passkeys.
@@ -387,30 +406,31 @@ class manager {
     }
 
     /**
-     * Revokes all passkeys of a user, firing an event for each.
+     * Revokes all passkeys of a user, firing an event for each, and tells the user once.
      *
      * @param stdClass $user
      */
     public function revoke_all(stdClass $user): void {
         global $DB;
-        foreach ($this->get_user_passkeys($user->id) as $passkey) {
+        $passkeys = $this->get_user_passkeys($user->id);
+        foreach ($passkeys as $passkey) {
             $DB->delete_records('user_passkeys', ['id' => $passkey->id]);
             \core\event\user_passkey_deleted::create_from_passkey($passkey)->trigger();
+        }
+        if ($passkeys) {
+            $this->notify($user, 'passkeysrevokedemail', '');
         }
     }
 
     /**
-     * Revokes a user's passkeys when their password is reset or set by someone else.
+     * Revokes a user's passkeys whenever their password changes.
      *
-     * A reset through "Forgotten password" or by an administrator is how an account is recovered, so a passkey an
-     * intruder may have added must not survive it. A password change by the signed-in user keeps the passkeys.
+     * Changing or resetting the password is how an account is recovered, whoever does it, so a passkey an intruder
+     * may have added must not survive it.
      *
      * @param \core\event\user_password_updated $event
      */
     public static function password_updated(\core\event\user_password_updated $event): void {
-        if (empty($event->other['forgottenreset']) && $event->userid == $event->relateduserid) {
-            return;
-        }
         $user = \core_user::get_user($event->relateduserid);
         if ($user) {
             (new self())->revoke_all($user);
@@ -433,12 +453,19 @@ class manager {
      * Users manage their own passkeys. Others need moodle/user:update, and only a site admin may manage another
      * site admin's passkeys. Nobody manages passkeys while logged in as someone else.
      *
+     * Managing means listing and removing, which stays possible when passkey sign-in is off or the user's
+     * authentication method does not support passkeys, so that passkeys can always be revoked. Adding a passkey also
+     * needs {@see self::user_can_use()}.
+     *
      * @param stdClass $user
      * @return bool
      */
     public static function can_manage(stdClass $user): bool {
         global $USER;
         if (!isloggedin() || isguestuser() || \core\session\manager::is_loggedinas()) {
+            return false;
+        }
+        if (empty($user->id) || isguestuser($user) || !empty($user->deleted)) {
             return false;
         }
         if ($user->id == $USER->id) {
@@ -573,17 +600,20 @@ class manager {
      */
     private function notify(stdClass $user, string $identifier, string $name): void {
         $supportuser = \core_user::get_support_user();
-        $a = (object) [
-            'name' => $name,
-            'sitename' => format_string(get_site()->fullname),
-            'url' => (new \moodle_url('/user/passkeys.php'))->out(false),
-        ];
-        email_to_user(
-            $user,
-            $supportuser,
-            get_string($identifier . 'subject', 'auth', $a),
-            get_string($identifier, 'auth', $a),
-        );
+        // The message is plain text, in the language of the user it is sent to.
+        $previouslang = force_current_language($user->lang ?? '');
+        try {
+            $a = (object) [
+                'name' => $name,
+                'sitename' => format_string(get_site()->fullname, true, ['escape' => false]),
+                'url' => (new \moodle_url('/user/passkeys.php'))->out(false),
+            ];
+            $subject = get_string($identifier . 'subject', 'core_auth', $a);
+            $message = get_string($identifier, 'core_auth', $a);
+        } finally {
+            force_current_language($previouslang);
+        }
+        email_to_user($user, $supportuser, $subject, $message);
     }
 
     /**
