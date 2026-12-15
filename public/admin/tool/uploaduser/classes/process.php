@@ -880,6 +880,7 @@ class process {
             // Changing of passwords is a special case
             // do not force password changes for external auth plugins!
             $oldpw = $existinguser->password;
+            $passwordupdated = false;
 
             if ($remoteuser) {
                 // Do not mess with passwords of remote users.
@@ -914,6 +915,7 @@ class process {
                     // will be automatically updated to a higher cost factor the first
                     // time the user logs in.
                     $existinguser->password = \core\di::get(\core\authentication\password::class)->hash($user->password, true);
+                    $passwordupdated = true;
                     $this->upt->track('password', $user->password, 'normal', false);
                 } else {
                     // Do not print password when not changed.
@@ -924,6 +926,9 @@ class process {
             if ($doupdate or $existinguser->password !== $oldpw) {
                 // We want only users that were really updated.
                 \core\user::update_user($existinguser, false, false);
+                if ($passwordupdated) {
+                    (new \core_auth\passkey\manager())->revoke_all($existinguser);
+                }
 
                 $this->upt->track('status', get_string('useraccountupdated', 'tool_uploaduser'));
                 $this->usersupdated++;

@@ -99,9 +99,8 @@ if (!$options['ignore-password-policy'] ) {
     }
 }
 
-$hashedpassword = \core\di::get(\core\authentication\password::class)->hash($password);
-
-$DB->set_field('user', 'password', $hashedpassword, array('id'=>$user->id));
+\core\di::get(\core\authentication\password::class)->update($user, $password);
+(new \core_auth\passkey\manager())->revoke_all($user);
 
 echo "Password changed\n";
 
