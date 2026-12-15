@@ -431,6 +431,9 @@ class manager {
      * @param \core\event\user_password_updated $event
      */
     public static function password_updated(\core\event\user_password_updated $event): void {
+        if (!empty($event->other['rehash'])) {
+            return;
+        }
         $user = \core_user::get_user($event->relateduserid);
         if ($user) {
             (new self())->revoke_all($user);

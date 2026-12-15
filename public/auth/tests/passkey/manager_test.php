@@ -409,6 +409,48 @@ final class manager_test extends \advanced_testcase {
         $this->assertFalse($this->login($authenticator));
     }
 
+    public function test_password_rehash_does_not_revoke_passkeys(): void {
+        global $CFG, $DB;
+        $password = 'Right1!pass';
+
+        // Rehash from a legacy bcrypt hash during passkey registration keeps existing passkeys.
+        $user = $this->getDataGenerator()->create_user(['auth' => 'manual', 'password' => $password]);
+        $authenticator = new passkey_authenticator();
+        $passkey = $this->register($user, $authenticator);
+        $bcrypthash = password_hash($password, PASSWORD_BCRYPT);
+        $DB->set_field('user', 'password', $bcrypthash, ['id' => $user->id]);
+
+        $this->setUser($user);
+        $sink = $this->redirectEmails();
+        $errors = (new \core_auth\form\passkey_form())->validation([
+            'name' => 'Phone',
+            'currentpassword' => $password,
+            'credential' => '{}',
+        ], []);
+        $this->assertSame([], $errors);
+        $this->assertTrue($DB->record_exists('user_passkeys', ['id' => $passkey->id]));
+        $this->assertSame(0, $sink->count());
+        $newhash = $DB->get_field('user', 'password', ['id' => $user->id]);
+        $this->assertFalse(\core\di::get(\core\authentication\password::class)->is_legacy_hash($newhash));
+
+        // Rehash after password pepper rotation during normal login keeps existing passkeys.
+        $pepper1 = '#GV]NLie|x$H9[$rW%94bXZvJHa%z';
+        $pepper2 = '#GV]NLie|x$H9[$rW%94bXZvJHa%$';
+        $CFG->passwordpeppers = [1 => $pepper1];
+        $peppereduser = $this->getDataGenerator()->create_user(['auth' => 'manual', 'password' => $password]);
+        $pepperedpasskey = $this->register($peppereduser, new passkey_authenticator());
+        $CFG->passwordpeppers = [1 => $pepper1, 2 => $pepper2];
+
+        $this->setUser(null);
+        $sink = $this->redirectEmails();
+        $loggedin = authenticate_user_login($peppereduser->username, $password, true);
+        $this->assertNotFalse($loggedin);
+        $this->assertTrue($DB->record_exists('user_passkeys', ['id' => $pepperedpasskey->id]));
+        $this->assertSame(0, $sink->count());
+        $upgradedhash = $DB->get_field('user', 'password', ['id' => $peppereduser->id]);
+        $this->assertTrue(password_verify($password . $pepper2, $upgradedhash));
+    }
+
     public function test_forgotten_password_reset_to_the_same_password_revokes_passkeys(): void {
         global $CFG, $DB;
         require_once($CFG->dirroot . '/login/lib.php');

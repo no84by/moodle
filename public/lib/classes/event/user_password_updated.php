@@ -33,6 +33,7 @@ defined('MOODLE_INTERNAL') || die();
  *      Extra information about event.
  *
  *      - bool forgottenreset: true means reset via token.
+ *      - bool rehash: (optional) true when only the stored hash was upgraded.
  * }
  *
  * @package    core
@@ -46,13 +47,18 @@ class user_password_updated extends base {
      *
      * @param \stdClass $user
      * @param bool $forgottenreset true if reset via recovery link
+     * @param bool $rehash true if only the stored hash was upgraded without changing the password
      * @return user_password_updated
      */
-    public static function create_from_user(\stdClass $user, $forgottenreset = false) {
+    public static function create_from_user(\stdClass $user, $forgottenreset = false, bool $rehash = false) {
+        $other = ['forgottenreset' => $forgottenreset];
+        if ($rehash) {
+            $other['rehash'] = true;
+        }
         $data = array(
             'context' => \context_user::instance($user->id),
             'relateduserid' => $user->id,
-            'other' => array('forgottenreset' => $forgottenreset),
+            'other' => $other,
         );
         $event = self::create($data);
         $event->add_record_snapshot('user', $user);
