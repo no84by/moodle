@@ -317,6 +317,37 @@ final class oauth2_test extends \advanced_testcase {
     }
 
     /**
+     * The OAuth2 login page never offers passkey sign-in: its form posts to do_login(), which
+     * takes a username and password only.
+     */
+    public function test_login_disables_passkey_sign_in(): void {
+        global $PAGE;
+
+        $this->resetAfterTest();
+        set_config('enablepasskeys', 1);
+
+        $route = $this->get_route_with_stubbed_rendering();
+
+        $capturedcontent = null;
+        $route->method('render_page_from_renderable')
+            ->willReturnCallback(function ($content, ResponseInterface $response) use (&$capturedcontent): ResponseInterface {
+                $capturedcontent = $content;
+                return $response;
+            });
+
+        $route->login(
+            new ServerRequest('GET', '/login'),
+            new Response(),
+        );
+
+        $this->assertInstanceOf(login::class, $capturedcontent);
+
+        $data = $capturedcontent->export_for_template($PAGE->get_renderer('core'));
+        $this->assertFalse($data->canusepasskeys);
+        $this->assertNull($data->passkeyoptions);
+    }
+
+    /**
      * When a user is already logged in (and is not the guest user), login() offers a
      * "continue as this user" page instead of the login form.
      */

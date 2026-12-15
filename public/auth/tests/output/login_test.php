@@ -239,4 +239,48 @@ final class login_test extends \advanced_testcase {
         $this->assertFalse($login->cansignup);
         $this->assertSame('', $login->instructions);
     }
+
+    /**
+     * Passkey sign-in is offered, with a fresh challenge, when it is enabled on the site.
+     */
+    public function test_export_for_template_offers_passkeys_when_enabled(): void {
+        global $PAGE;
+
+        $this->resetAfterTest();
+
+        $login = new login([]);
+        $data = $login->export_for_template($PAGE->get_renderer('core'));
+        $this->assertFalse($data->canusepasskeys);
+        $this->assertNull($data->passkeyoptions);
+
+        set_config('enablepasskeys', 1);
+        $login = new login([]);
+        $data = $login->export_for_template($PAGE->get_renderer('core'));
+        $this->assertTrue($data->canusepasskeys);
+        $this->assertNotEmpty(json_decode($data->passkeyoptions)->publicKey->challenge);
+    }
+
+    /**
+     * set_can_use_passkeys(false) hides passkey sign-in, and set_can_use_passkeys(true) cannot offer it while it is
+     * disabled on the site.
+     */
+    public function test_set_can_use_passkeys(): void {
+        global $PAGE;
+
+        $this->resetAfterTest();
+        set_config('enablepasskeys', 1);
+
+        $login = new login([]);
+        $login->set_can_use_passkeys(false);
+        $data = $login->export_for_template($PAGE->get_renderer('core'));
+        $this->assertFalse($data->canusepasskeys);
+        $this->assertNull($data->passkeyoptions);
+        $html = $PAGE->get_renderer('core')->render($login);
+        $this->assertStringNotContainsString('passkeyloginform', $html);
+
+        set_config('enablepasskeys', 0);
+        $login = new login([]);
+        $login->set_can_use_passkeys(true);
+        $this->assertFalse($login->export_for_template($PAGE->get_renderer('core'))->canusepasskeys);
+    }
 }

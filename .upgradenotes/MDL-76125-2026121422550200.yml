@@ -9,4 +9,6 @@ notes:
         authority is an external system would let people in without asking
         that system. Passkey sign-in is controlled by the new site setting
         $CFG->enablepasskeys and handled by \core_auth\passkey\manager.
+        A login screen whose form is not handled by login/index.php can turn
+        passkey sign-in off with \core_auth\output\login::set_can_use_passkeys().
       type: improved
