@@ -71,12 +71,15 @@ const isSupported = () => typeof window.PublicKeyCredential === 'function' && !!
  * Reports an error, except when the person cancelled the browser prompt.
  *
  * @param {Error} error
+ * @returns {Promise}
  */
-const reportError = async(error) => {
+const reportError = (error) => {
     if (error.name === 'NotAllowedError' || error.name === 'AbortError') {
-        return;
+        return Promise.resolve();
     }
-    Notification.addNotification({message: await getString('passkeyinvalid', 'core_auth'), type: 'error'});
+    return getString('passkeyinvalid', 'core_auth')
+        .then((message) => Notification.addNotification({message, type: 'error'}))
+        .catch(Notification.exception);
 };
 
 /**
