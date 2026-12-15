@@ -49,10 +49,13 @@ $PAGE->set_context(context_user::instance($user->id));
 $PAGE->set_pagelayout('admin');
 $PAGE->set_title(get_string('passkeys', 'core_auth'));
 $PAGE->set_heading(fullname($user));
-if ($isown) {
-    $PAGE->navbar->add(get_string('preferences'), new moodle_url('/user/preferences.php'));
+$passkeysnode = $PAGE->settingsnav->find('passkeys', navigation_node::TYPE_SETTING);
+if (!$passkeysnode || !$passkeysnode->action || !$passkeysnode->action->compare($url)) {
+    if ($isown) {
+        $PAGE->navbar->add(get_string('preferences'), new moodle_url('/user/preferences.php'));
+    }
+    $PAGE->navbar->add(get_string('passkeys', 'core_auth'), $url);
 }
-$PAGE->navbar->add(get_string('passkeys', 'core_auth'), $url);
 
 $manager = new manager();
 
