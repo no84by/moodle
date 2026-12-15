@@ -70,3 +70,21 @@ Feature: Sign in with a passkey
       | enablepasskeys | 0 |
     When I visit "/login/index.php"
     Then "Sign in with a passkey" "button" should not exist
+
+  Scenario: Passkeys can be removed while passkey sign-in is turned off
+    Given I add a virtual passkey authenticator
+    And I log in as "student1"
+    And I visit "/user/passkeys.php"
+    And I set the following fields to these values:
+      | Passkey name | Test laptop |
+      | Password     | student1    |
+    And I press "Add a passkey"
+    And I should see "Test laptop" in the "passkeys" "table"
+    And the following config values are set as admin:
+      | enablepasskeys | 0 |
+    When I visit "/user/passkeys.php"
+    Then I should see "Test laptop" in the "passkeys" "table"
+    And "Add a passkey" "button" should not exist
+    And I click on "Remove" "link" in the "Test laptop" "table_row"
+    And I press "Continue"
+    And I should see "You have no passkeys yet."
