@@ -486,7 +486,7 @@ class auth extends \auth_plugin_base {
             if ($mappeduser && $mappeduser->suspended) {
                 // Check if there's another user with the same email that is not suspended.
                 $moodleuser = \core_user::get_user_by_email($userinfo['email'], '*', null, IGNORE_MULTIPLE);
-                if ($moodleuser->id == $mappeduser->id) {
+                if (!$moodleuser || $moodleuser->id == $mappeduser->id) {
                     $failurereason = AUTH_LOGIN_SUSPENDED;
                     $event = \core\event\user_login_failed::create([
                         'userid' => $mappeduser->id,
