@@ -42,6 +42,7 @@ use core_auth\privacy\provider;
  * @author     Frédéric Massart <fred@branchup.tech>
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
+#[\PHPUnit\Framework\Attributes\CoversClass(provider::class)]
 final class provider_test extends provider_testcase {
 
     public function setUp(): void {
@@ -101,5 +102,104 @@ final class provider_test extends provider_testcase {
         $this->assertObjectNotHasProperty('login_lockout', $prefs);
         $this->assertEquals(transform::yesno(true), $prefs->login_lockout_ignored->value);
         $this->assertObjectNotHasProperty('login_lockout_secret', $prefs);
+    }
+
+    /**
+     * Adds a passkey row for a user.
+     *
+     * @param int $userid
+     * @param string $name
+     * @return \stdClass
+     */
+    private function create_passkey(int $userid, string $name): \stdClass {
+        global $DB;
+        $credentialid = random_bytes(32);
+        $record = (object) [
+            'userid' => $userid,
+            'credentialid' => base64_encode($credentialid),
+            'credentialidhash' => hash('sha256', $credentialid),
+            'userhandle' => bin2hex(random_bytes(32)),
+            'publickey' => 'PEM',
+            'algorithm' => -7,
+            'signcount' => 3,
+            'name' => $name,
+            'aaguid' => '00000000-0000-0000-0000-000000000000',
+            'backupeligible' => 1,
+            'timecreated' => time() - DAYSECS,
+            'timelastused' => 0,
+        ];
+        $record->id = $DB->insert_record('user_passkeys', $record);
+        return $record;
+    }
+
+    public function test_get_metadata_describes_every_passkey_field(): void {
+        global $DB;
+        $collection = provider::get_metadata(new \core_privacy\local\metadata\collection('core_auth'));
+        $table = array_values(array_filter(
+            $collection->get_collection(),
+            fn($item) => $item instanceof \core_privacy\local\metadata\types\database_table
+                && $item->get_name() === 'user_passkeys',
+        ));
+        $this->assertCount(1, $table);
+        $columns = array_diff(array_keys($DB->get_columns('user_passkeys')), ['id']);
+        $this->assertEqualsCanonicalizing($columns, array_keys($table[0]->get_privacy_fields()));
+    }
+
+    public function test_passkey_contexts_and_users(): void {
+        $u1 = $this->getDataGenerator()->create_user();
+        $u2 = $this->getDataGenerator()->create_user();
+        $this->create_passkey($u1->id, 'Laptop');
+        $u1ctx = \context_user::instance($u1->id);
+        $u2ctx = \context_user::instance($u2->id);
+
+        $this->assertEquals([$u1ctx->id], provider::get_contexts_for_userid($u1->id)->get_contextids());
+        $this->assertEmpty(provider::get_contexts_for_userid($u2->id)->get_contextids());
+
+        $userlist = new \core_privacy\local\request\userlist($u1ctx, 'core_auth');
+        provider::get_users_in_context($userlist);
+        $this->assertEquals([$u1->id], $userlist->get_userids());
+        $userlist = new \core_privacy\local\request\userlist($u2ctx, 'core_auth');
+        provider::get_users_in_context($userlist);
+        $this->assertEmpty($userlist->get_userids());
+    }
+
+    public function test_export_passkeys_without_key_material(): void {
+        $u1 = $this->getDataGenerator()->create_user();
+        $u2 = $this->getDataGenerator()->create_user();
+        $this->create_passkey($u1->id, 'Laptop');
+        $this->create_passkey($u2->id, 'Phone');
+        $u1ctx = \context_user::instance($u1->id);
+
+        writer::reset();
+        provider::export_user_data(new \core_privacy\local\request\approved_contextlist($u1, 'core_auth', [$u1ctx->id]));
+        $data = writer::with_context($u1ctx)->get_data([get_string('passkeys', 'core_auth')]);
+        $this->assertCount(1, $data->passkeys);
+        $passkey = $data->passkeys[0];
+        $this->assertSame('Laptop', $passkey->name);
+        $this->assertSame(transform::yesno(1), $passkey->backupeligible);
+        foreach (['credentialid', 'credentialidhash', 'userhandle', 'publickey'] as $field) {
+            $this->assertObjectNotHasProperty($field, $passkey);
+        }
+    }
+
+    public function test_delete_passkeys(): void {
+        global $DB;
+        $u1 = $this->getDataGenerator()->create_user();
+        $u2 = $this->getDataGenerator()->create_user();
+        $u3 = $this->getDataGenerator()->create_user();
+        foreach ([$u1, $u2, $u3] as $user) {
+            $this->create_passkey($user->id, 'Laptop');
+        }
+
+        provider::delete_data_for_all_users_in_context(\context_user::instance($u1->id));
+        $this->assertFalse($DB->record_exists('user_passkeys', ['userid' => $u1->id]));
+
+        $u2ctx = \context_user::instance($u2->id);
+        provider::delete_data_for_user(new \core_privacy\local\request\approved_contextlist($u2, 'core_auth', [$u2ctx->id]));
+        $this->assertFalse($DB->record_exists('user_passkeys', ['userid' => $u2->id]));
+
+        $u3ctx = \context_user::instance($u3->id);
+        provider::delete_data_for_users(new \core_privacy\local\request\approved_userlist($u3ctx, 'core_auth', [$u3->id]));
+        $this->assertFalse($DB->record_exists('user_passkeys', ['userid' => $u3->id]));
     }
 }
