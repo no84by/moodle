@@ -380,9 +380,10 @@ class oauth2 {
 
         $loginform->set_login_url($loginurl);
 
-        // Disable guest login and signup for OAuth2 login form.
+        // Disable guest login, signup and passkey sign-in for OAuth2 login form: do_login() takes a password only.
         $loginform->set_can_login_as_guest(false);
         $loginform->set_signup_allowed(false);
+        $loginform->set_can_use_passkeys(false);
 
         if ($pendingauthrequest !== null) {
             $loginform->set_oauth2_client($pendingauthrequest->getClient());

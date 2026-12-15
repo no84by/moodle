@@ -79,8 +79,8 @@ class login implements renderable, templatable {
     public $togglepassword;
     /** @var bool Toggle the password visibility icon for small screens only. */
     public $smallscreensonly;
-    /** @var string|null JSON options for navigator.credentials.get(), when passkey sign-in is offered. */
-    public $passkeyoptions = null;
+    /** @var bool Whether passkey sign-in is offered. */
+    public $canusepasskeys;
     /** @var bool Whether $instructions was auto-filled with the sign-up fallback message. */
     private bool $instructionsfromsignupfallback = false;
     /**
@@ -156,10 +156,7 @@ class login implements renderable, templatable {
             get_config('core', 'loginpasswordtoggle') == TOGGLE_SENSITIVE_SMALL_SCREENS_ONLY;
         $this->smallscreensonly = get_config('core', 'loginpasswordtoggle') == TOGGLE_SENSITIVE_SMALL_SCREENS_ONLY;
 
-        // Passkey sign-in. The challenge is rendered into the page and kept in this page's session.
-        if (\core_auth\passkey\manager::is_enabled()) {
-            $this->passkeyoptions = json_encode((new \core_auth\passkey\manager())->get_login_options());
-        }
+        $this->canusepasskeys = \core_auth\passkey\manager::is_enabled();
     }
 
     /**
@@ -216,6 +213,18 @@ class login implements renderable, templatable {
             $this->instructions = '';
             $this->instructionsfromsignupfallback = false;
         }
+    }
+
+    /**
+     * Override whether passkey sign-in is offered on this login form instance.
+     *
+     * Passkey sign-in may be enabled site-wide, but only login/index.php signs in with a passkey, so a flow that posts
+     * the form elsewhere (for example, the OAuth2 authorisation login screen) must not offer it.
+     *
+     * @param bool $canusepasskeys Whether passkey sign-in should be offered.
+     */
+    public function set_can_use_passkeys(bool $canusepasskeys): void {
+        $this->canusepasskeys = $canusepasskeys && \core_auth\passkey\manager::is_enabled();
     }
 
     /**
@@ -286,8 +295,11 @@ class login implements renderable, templatable {
         $data->recaptcha = $this->recaptcha;
         $data->togglepassword = $this->togglepassword;
         $data->smallscreensonly = $this->smallscreensonly;
-        $data->canusepasskeys = $this->passkeyoptions !== null;
-        $data->passkeyoptions = $this->passkeyoptions;
+        $data->canusepasskeys = $this->canusepasskeys;
+        // The challenge is rendered into the page and kept in this page's session.
+        $data->passkeyoptions = $this->canusepasskeys
+            ? json_encode((new \core_auth\passkey\manager())->get_login_options())
+            : null;
         $data->showloginform = get_config('core', 'showloginform') === false || get_config('core', 'showloginform');
 
         $data->hasoauth2client = $this->oauth2client !== null;
