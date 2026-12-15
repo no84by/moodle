@@ -187,92 +187,27 @@ function get_component_directory($component) {
 }
 
 /**
- * rc4encrypt
- *
- * @param string $data        Data to encrypt.
- * @return string             The now encrypted data.
- *
  * @deprecated since Moodle 4.5 - please do not use this function any more, {@see \core\encryption::encrypt}
  */
-#[\core\attribute\deprecated('\core\encryption::encrypt', since: '4.5', mdl: 'MDL-81940')]
-function rc4encrypt($data) {
-    // No initial deprecation notice here, as the following method triggers its own.
-    return endecrypt(get_site_identifier(), $data, '');
+#[\core\attribute\deprecated('\core\encryption::encrypt', since: '4.5', mdl: 'MDL-81940', final: true)]
+function rc4encrypt(): void {
+    \core\deprecation::emit_deprecation(__FUNCTION__);
 }
 
 /**
- * rc4decrypt
- *
- * @param string $data        Data to decrypt.
- * @return string             The now decrypted data.
- *
  * @deprecated since Moodle 4.5 - please do not use this function any more, {@see \core\encryption::decrypt}
  */
-#[\core\attribute\deprecated('\core\encryption::decrypt', since: '4.5', mdl: 'MDL-81940')]
-function rc4decrypt($data) {
-    // No initial deprecation notice here, as the following method triggers its own.
-    return endecrypt(get_site_identifier(), $data, 'de');
+#[\core\attribute\deprecated('\core\encryption::decrypt', since: '4.5', mdl: 'MDL-81940', final: true)]
+function rc4decrypt(): void {
+    \core\deprecation::emit_deprecation(__FUNCTION__);
 }
 
 /**
- * Based on a class by Mukul Sabharwal [mukulsabharwal @ yahoo.com]
- *
- * @param string $pwd The password to use when encrypting or decrypting
- * @param string $data The data to be decrypted/encrypted
- * @param string $case Either 'de' for decrypt or '' for encrypt
- * @return string
- *
  * @deprecated since Moodle 4.5 - please do not use this function any more, {@see \core\encryption}
  */
-#[\core\attribute\deprecated(\core\encryption::class, since: '4.5', mdl: 'MDL-81940')]
-function endecrypt($pwd, $data, $case) {
+#[\core\attribute\deprecated(\core\encryption::class, since: '4.5', mdl: 'MDL-81940', final: true)]
+function endecrypt(): void {
     \core\deprecation::emit_deprecation(__FUNCTION__);
-
-    if ($case == 'de') {
-        $data = urldecode($data);
-    }
-
-    $key[] = '';
-    $box[] = '';
-    $pwdlength = strlen($pwd);
-
-    for ($i = 0; $i <= 255; $i++) {
-        $key[$i] = ord(substr($pwd, ($i % $pwdlength), 1));
-        $box[$i] = $i;
-    }
-
-    $x = 0;
-
-    for ($i = 0; $i <= 255; $i++) {
-        $x = ($x + $box[$i] + $key[$i]) % 256;
-        $tempswap = $box[$i];
-        $box[$i] = $box[$x];
-        $box[$x] = $tempswap;
-    }
-
-    $cipher = '';
-
-    $a = 0;
-    $j = 0;
-
-    for ($i = 0; $i < strlen($data); $i++) {
-        $a = ($a + 1) % 256;
-        $j = ($j + $box[$a]) % 256;
-        $temp = $box[$a];
-        $box[$a] = $box[$j];
-        $box[$j] = $temp;
-        $k = $box[(($box[$a] + $box[$j]) % 256)];
-        $cipherby = ord(substr($data, $i, 1)) ^ $k;
-        $cipher .= chr($cipherby);
-    }
-
-    if ($case == 'de') {
-        $cipher = urldecode(urlencode($cipher));
-    } else {
-        $cipher = urlencode($cipher);
-    }
-
-    return $cipher;
 }
 
 /**

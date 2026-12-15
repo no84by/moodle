@@ -1,0 +1,16 @@
+issueNumber: MDL-81941
+notes:
+  core:
+    - message: >-
+        The implementation of the following deprecated RC4 encryption functions
+        in `public/lib/deprecatedlib.php` has been removed (final deprecation); use
+        `\core\encryption::encrypt()` and `\core\encryption::decrypt()`
+        instead:
+
+
+        * `rc4encrypt()`
+
+        * `rc4decrypt()`
+
+        * `endecrypt()`
+      type: removed
