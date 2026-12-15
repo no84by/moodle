@@ -111,7 +111,12 @@ final class auth_test extends \advanced_testcase {
             'firstname' => 'Apple',
             'lastname' => 'Fruit',
         ];
-        $user = $this->getDataGenerator()->create_user(['auth' => $authmethod, 'email' => $info['email']]);
+        $user = $this->getDataGenerator()->create_user([
+            'auth' => $authmethod,
+            'email' => 'apple@example.org',
+            'firstname' => 'Granny',
+            'lastname' => 'Smith',
+        ]);
         api::link_login($info, $issuer, $user->id, true);
         $this->setUser();
 
@@ -128,7 +133,7 @@ final class auth_test extends \advanced_testcase {
             $this->fail('The login was not refused.');
         } catch (\moodle_exception $e) {
             // This happens as complete login is using 'redirect'.
-            $this->assertNotEmpty($e->getMessage());
+            $this->assertEquals('redirecterrordetected', $e->errorcode);
         }
         $events = $sink->get_events();
         $sink->close();
@@ -141,6 +146,81 @@ final class auth_test extends \advanced_testcase {
         $this->assertEquals('apple', $event->other['username']);
         $this->assertEquals(AUTH_LOGIN_UNAUTHORISED, $event->other['reason']);
         $this->assertStringContainsString(get_string('loginerror_invaliddomain', 'auth_oauth2'), $SESSION->loginerrormsg);
+
+        // The refused login must not change the linked account.
+        $this->assert_user_unchanged($user);
+    }
+
+    /**
+     * Test complete_login refuses a disallowed domain before re-linking a suspended user's linked login.
+     */
+    public function test_complete_login_suspended_linked_login_invalid_domain(): void {
+        global $DB, $SESSION;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        $issuer = \core\oauth2\api::create_standard_issuer('microsoft');
+        $issuer->set('alloweddomains', 'example.org');
+        $issuer->update();
+
+        $info = [
+            'username' => 'apple',
+            'email' => 'apple@example.com',
+            'firstname' => 'Apple',
+            'lastname' => 'Fruit',
+        ];
+        $suspended = $this->getDataGenerator()->create_user(['auth' => 'oauth2', 'suspended' => 1]);
+        $active = $this->getDataGenerator()->create_user([
+            'auth' => 'oauth2',
+            'email' => $info['email'],
+            'firstname' => 'Granny',
+            'lastname' => 'Smith',
+        ]);
+        api::link_login($info, $issuer, $suspended->id, true);
+        $this->setUser();
+
+        $client = $this->createMock(\core\oauth2\client::class);
+        $client->method('get_raw_userinfo')->willReturn((object) $info);
+        $client->method('get_userinfo')->willReturn($info);
+        $client->method('get_issuer')->willReturn($issuer);
+        $client->expects($this->once())->method('log_out');
+
+        $auth = \core\di::get(\core\authentication::class)->get_plugin('oauth2');
+        $sink = $this->redirectEvents();
+        try {
+            $auth->complete_login($client, new \moodle_url('/'));
+            $this->fail('The login was not refused.');
+        } catch (\moodle_exception $e) {
+            // This happens as complete login is using 'redirect'.
+            $this->assertEquals('redirecterrordetected', $e->errorcode);
+        }
+        $events = $sink->get_events();
+        $sink->close();
+
+        $this->assertEmpty(array_filter($events, fn($event) => $event instanceof \core\event\user_loggedin));
+        $failed = array_values(array_filter($events, fn($event) => $event instanceof \core\event\user_login_failed));
+        $this->assertCount(1, $failed);
+        $this->assertEquals('apple', $failed[0]->other['username']);
+        $this->assertEquals(AUTH_LOGIN_UNAUTHORISED, $failed[0]->other['reason']);
+        $this->assertStringContainsString(get_string('loginerror_invaliddomain', 'auth_oauth2'), $SESSION->loginerrormsg);
+
+        // The linked login still points at the suspended account, and the active account is untouched.
+        $linked = $DB->get_record('auth_oauth2_linked_login', ['issuerid' => $issuer->get('id'), 'username' => 'apple']);
+        $this->assertEquals($suspended->id, $linked->userid);
+        $this->assert_user_unchanged($active);
+    }
+
+    /**
+     * Assert that the user record still holds the values it was created with.
+     *
+     * @param \stdClass $user The user record as created.
+     */
+    private function assert_user_unchanged(\stdClass $user): void {
+        global $DB;
+        $current = $DB->get_record('user', ['id' => $user->id], 'email, firstname, lastname', MUST_EXIST);
+        $this->assertEquals($user->email, $current->email);
+        $this->assertEquals($user->firstname, $current->firstname);
+        $this->assertEquals($user->lastname, $current->lastname);
     }
 
     /**
