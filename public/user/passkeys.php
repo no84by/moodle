@@ -18,7 +18,8 @@
  * Lists, adds and removes a user's passkeys.
  *
  * Users add passkeys to their own account only. Those who may update users can remove another user's passkeys,
- * for example after a lost phone.
+ * for example after a lost phone. Passkeys can be listed and removed even when they cannot be used, for example while
+ * passkey sign-in is off, so that they can always be revoked.
  *
  * @package    core_auth
  * @copyright  2026 no84by
@@ -36,10 +37,11 @@ $confirm = optional_param('confirm', 0, PARAM_BOOL);
 require_login(null, false);
 
 $user = core_user::get_user($userid ?: $USER->id, '*', MUST_EXIST);
-if (!manager::user_can_use($user) || !manager::can_manage($user)) {
+if (!manager::can_manage($user)) {
     throw new moodle_exception('passkeynotallowed', 'core_auth');
 }
 $isown = $user->id == $USER->id;
+$canadd = $isown && manager::user_can_use($user);
 
 $url = new moodle_url('/user/passkeys.php', $isown ? [] : ['id' => $user->id]);
 $PAGE->set_url($url);
@@ -72,7 +74,7 @@ if ($delete) {
 }
 
 $form = null;
-if ($isown) {
+if ($canadd) {
     $form = new \core_auth\form\passkey_form($url);
     if ($data = $form->get_data()) {
         try {
@@ -84,12 +86,7 @@ if ($isown) {
     }
 }
 
-$passkeys = array_map(fn(stdClass $passkey): array => [
-    'name' => format_string($passkey->name),
-    'timecreated' => userdate($passkey->timecreated),
-    'timelastused' => $passkey->timelastused ? userdate($passkey->timelastused) : get_string('passkeynever', 'core_auth'),
-    'deleteurl' => (new moodle_url($url, ['delete' => $passkey->id, 'sesskey' => sesskey()]))->out(false),
-], array_values($manager->get_user_passkeys($user->id)));
+$passkeys = $manager->export_passkeys($user, $url);
 
 echo $OUTPUT->header();
 echo $OUTPUT->heading(get_string('passkeys', 'core_auth'));

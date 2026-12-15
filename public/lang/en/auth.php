@@ -172,7 +172,13 @@ The passkey named "{$a->name}" was removed from your account on {$a->sitename}.
 If you did not remove it, change your password and review your passkeys at {$a->url}.';
 $string['passkeyremovedemailsubject'] = '{$a->sitename}: a passkey was removed from your account';
 $string['passkeys'] = 'Passkeys';
-$string['passkeysintro'] = 'A passkey lets you sign in with your fingerprint, face, screen lock or a security key instead of typing your password. Your password keeps working.';
+$string['passkeysintro'] = 'A passkey lets you sign in with your fingerprint, face, screen lock or a security key instead of typing your password. Your password keeps working. Changing your password removes all your passkeys.';
+$string['passkeysrevokedemail'] = 'Hi,
+
+The password of your account on {$a->sitename} was changed, so all the passkeys of your account were removed. You can add passkeys again at {$a->url}.
+
+If you did not change your password, contact the site administrator.';
+$string['passkeysrevokedemailsubject'] = '{$a->sitename}: your passkeys were removed';
 $string['passwordhandling'] = 'Password field handling';
 $string['plaintext'] = 'Plain text';
 $string['pluginnotenabled'] = 'Authentication plugin \'{$a}\' is not enabled.';

@@ -291,6 +291,9 @@ function core_login_process_password_set($token) {
         if (!$userauth->user_update_password($user, $data->password)) {
             throw new \moodle_exception('errorpasswordupdate', 'auth');
         }
+        // A reset recovers the account, so it removes the passkeys even when the password is set to the same value,
+        // which does not trigger the password updated event.
+        (new \core_auth\passkey\manager())->revoke_all($user);
         \core\user::add_password_history($user->id, $data->password);
         if (!empty($CFG->passwordchangelogout) || !empty($data->logoutothersessions)) {
             \core\session\manager::destroy_user_sessions($user->id, session_id());

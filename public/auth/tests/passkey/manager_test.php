@@ -394,13 +394,53 @@ final class manager_test extends \advanced_testcase {
         $this->assertFalse($DB->record_exists('user_passkeys', ['userid' => $user->id]));
     }
 
-    public function test_own_password_change_keeps_passkeys(): void {
+    public function test_own_password_change_revokes_passkeys(): void {
         global $DB;
         $user = $this->getDataGenerator()->create_user();
+        $authenticator = new passkey_authenticator();
+        $this->register($user, $authenticator);
         $this->register($user, new passkey_authenticator());
 
+        // The signed-in user changes their own password, for example after noticing a passkey they did not add.
+        $sink = $this->redirectEmails();
         \core\event\user_password_updated::create_from_user($user)->trigger();
-        $this->assertTrue($DB->record_exists('user_passkeys', ['userid' => $user->id]));
+        $this->assertFalse($DB->record_exists('user_passkeys', ['userid' => $user->id]));
+        $this->assertSame(1, $sink->count());
+        $this->assertFalse($this->login($authenticator));
+    }
+
+    public function test_forgotten_password_reset_to_the_same_password_revokes_passkeys(): void {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/login/lib.php');
+        require_once($CFG->dirroot . '/login/set_password_form.php');
+        $password = 'Right1!pass';
+        $user = $this->getDataGenerator()->create_user(['password' => $password]);
+        $this->register($user, new passkey_authenticator());
+        $this->setUser(null);
+
+        $token = random_string(32);
+        $DB->insert_record('user_password_resets', (object) [
+            'userid' => $user->id,
+            'timerequested' => time(),
+            'timererequested' => 0,
+            'token' => $token,
+        ]);
+        \login_set_password_form::mock_submit([
+            'username' => $user->username,
+            'token' => $token,
+            'password' => $password,
+            'password2' => $password,
+        ]);
+        try {
+            // Need @ as it will fail at \core\session\manager::login_user for session_regenerate_id.
+            @core_login_process_password_set($token);
+            $this->fail('The password was not set.');
+        } catch (\moodle_exception $e) {
+            // This happens as the password set page redirects.
+            $this->assertSame('redirecterrordetected', $e->errorcode);
+        }
+        $this->assertFalse($DB->record_exists('user_password_resets', ['token' => $token]));
+        $this->assertFalse($DB->record_exists('user_passkeys', ['userid' => $user->id]));
     }
 
     public function test_registration_form_counts_a_wrong_password(): void {
@@ -581,6 +621,58 @@ final class manager_test extends \advanced_testcase {
         global $CFG;
         $user = $this->getDataGenerator()->create_user(['mnethostid' => $CFG->mnet_localhost_id + 1]);
         $this->assertFalse(manager::user_can_use($user));
+    }
+
+    public function test_notification_is_plain_text(): void {
+        global $SITE;
+        $SITE->fullname = 'Fish & Chips';
+        $user = $this->getDataGenerator()->create_user();
+        $sink = $this->redirectEmails();
+        $this->register($user, new passkey_authenticator());
+        $message = $sink->get_messages()[0];
+        $this->assertStringContainsString('Fish & Chips', $message->subject);
+        $this->assertStringNotContainsString('&amp;', $message->subject . $message->body);
+    }
+
+    public function test_export_passkeys_leaves_escaping_to_the_template(): void {
+        global $PAGE;
+        $user = $this->getDataGenerator()->create_user();
+        $this->setUser($user);
+        $manager = new manager();
+        $authenticator = new passkey_authenticator();
+        $manager->register($user, $authenticator->create($manager->get_registration_options($user)), 'Tom & Jerry');
+
+        $passkeys = $manager->export_passkeys($user, new \moodle_url('/user/passkeys.php'));
+        $this->assertSame('Tom & Jerry', $passkeys[0]['name']);
+        $html = $PAGE->get_renderer('core')->render_from_template('core_auth/passkeys', [
+            'intro' => '',
+            'haspasskeys' => true,
+            'passkeys' => $passkeys,
+        ]);
+        $this->assertStringContainsString('<td>Tom &amp; Jerry</td>', $html);
+    }
+
+    public function test_passkeys_can_be_managed_while_they_cannot_be_used(): void {
+        global $DB;
+        $user = $this->getDataGenerator()->create_user();
+        $passkey = $this->register($user, new passkey_authenticator());
+
+        // Passkey sign-in is switched off, for example during an incident.
+        set_config('enablepasskeys', 0);
+        $this->assertFalse(manager::user_can_use($user));
+        $this->assertTrue(manager::can_manage($user));
+        $this->setAdminUser();
+        $this->assertTrue(manager::can_manage($user));
+        (new manager())->delete_passkey($user, $passkey->id);
+        $this->assertFalse($DB->record_exists('user_passkeys', ['id' => $passkey->id]));
+    }
+
+    public function test_cannot_manage_guest_or_deleted_users(): void {
+        $this->setAdminUser();
+        $this->assertFalse(manager::can_manage(guest_user()));
+        $user = $this->getDataGenerator()->create_user();
+        delete_user($user);
+        $this->assertFalse(manager::can_manage(\core_user::get_user($user->id)));
     }
 
     public function test_registration_refuses_a_registered_credential(): void {
