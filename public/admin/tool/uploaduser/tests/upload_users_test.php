@@ -326,4 +326,61 @@ EOF;
             'Updating a user with their own unique value must not produce a duplicate error'
         );
     }
+
+    /**
+     * Test that updating a user's password via uploaduser revokes their passkeys, while other updates keep them.
+     */
+    public function test_upload_password_update_revokes_passkeys(): void {
+        global $DB;
+        $this->resetAfterTest();
+        set_config('passwordpolicy', 0);
+        set_config('enablepasskeys', 1);
+        $this->setAdminUser();
+
+        $user = $this->getDataGenerator()->create_user(['auth' => 'manual', 'username' => 'passkeyuser']);
+        $passkeyid = $DB->insert_record('user_passkeys', (object) [
+            'userid' => $user->id,
+            'credentialid' => 'cred-upload',
+            'credentialidhash' => hash('sha256', 'cred-upload'),
+            'userhandle' => bin2hex(random_bytes(32)),
+            'publickey' => 'PEM',
+            'algorithm' => -7,
+            'signcount' => 0,
+            'name' => 'Laptop',
+            'aaguid' => '00000000-0000-0000-0000-000000000000',
+            'backupeligible' => 0,
+            'timecreated' => time(),
+            'timelastused' => 0,
+        ]);
+
+        // Updating non-password fields with uupasswordold=0 leaves passkeys intact.
+        $csv = <<<EOF
+username,firstname,lastname,email,password
+passkeyuser,Updated,Name,{$user->email},Ignored1!
+EOF;
+        $sink = $this->redirectEmails();
+        $this->process_csv_upload($csv, [
+            '--uutype=' . UU_USER_UPDATE,
+            '--uuupdatetype=' . UU_UPDATE_FILEOVERRIDE,
+            '--uupasswordold=0',
+        ]);
+        $this->assertTrue($DB->record_exists('user_passkeys', ['id' => $passkeyid]));
+        $this->assertSame(0, $sink->count());
+        $sink->close();
+
+        // Updating the password via uploaduser revokes all passkeys and notifies the user.
+        $csv = <<<EOF
+username,firstname,lastname,email,password
+passkeyuser,Updated,Name,{$user->email},NewPass1!
+EOF;
+        $sink = $this->redirectEmails();
+        $this->process_csv_upload($csv, [
+            '--uutype=' . UU_USER_UPDATE,
+            '--uuupdatetype=' . UU_UPDATE_FILEOVERRIDE,
+            '--uupasswordold=1',
+        ]);
+        $this->assertFalse($DB->record_exists('user_passkeys', ['userid' => $user->id]));
+        $this->assertSame(1, $sink->count());
+        $sink->close();
+    }
 }
