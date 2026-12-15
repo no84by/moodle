@@ -451,7 +451,7 @@ final class password_test extends \advanced_testcase {
         ));
         $sink->close();
         $this->assertCount(1, $events);
-        $this->assertEmpty($events[0]->other['rehash']);
+        $this->assertArrayNotHasKey('rehash', $events[0]->other);
     }
 
     public function test_validate_bcrypt_hashes(): void {
