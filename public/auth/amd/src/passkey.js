@@ -74,7 +74,7 @@ const isSupported = () => typeof window.PublicKeyCredential === 'function' && !!
  * @returns {Promise}
  */
 const reportError = (error) => {
-    if (error.name === 'NotAllowedError' || error.name === 'AbortError') {
+    if (error?.name === 'NotAllowedError' || error?.name === 'AbortError') {
         return Promise.resolve();
     }
     return getString('passkeyinvalid', 'core_auth')
@@ -127,11 +127,10 @@ export const initRegister = (formSelector, options) => {
     }
     if (!isSupported()) {
         getString('passkeynotsupported', 'core_auth').then((message) => {
-            Notification.addNotification({message, type: 'warning'});
             form.querySelectorAll('input, button').forEach((element) => {
                 element.disabled = true;
             });
-            return message;
+            return Notification.addNotification({message, type: 'warning'});
         }).catch(Notification.exception);
         return;
     }
