@@ -243,7 +243,7 @@ final class auth_test extends \advanced_testcase {
         $auth = \core\di::get(\core\authentication::class)->get_plugin('oauth2');
         $sink = $this->redirectEvents();
         try {
-            @$auth->complete_login($client, new \moodle_url('/'));
+            $auth->complete_login($client, new \moodle_url('/'));
             $this->fail('The login was not refused.');
         } catch (\moodle_exception $e) {
             // This happens as complete login is using 'redirect'.
@@ -256,9 +256,70 @@ final class auth_test extends \advanced_testcase {
         $failed = array_values(array_filter($events, fn($event) => $event instanceof \core\event\user_login_failed));
         $this->assertCount(1, $failed);
         $this->assertEquals($suspended->id, $failed[0]->userid);
+        $this->assertEquals('apple', $failed[0]->other['username']);
         $this->assertEquals(AUTH_LOGIN_SUSPENDED, $failed[0]->other['reason']);
         $this->assertEquals(get_string('invalidlogin'), $SESSION->loginerrormsg);
         $this->assertEquals($usercount, $DB->count_records('user'));
+    }
+
+    /**
+     * Test complete_login refuses a suspended linked user when the email-matching account is also suspended.
+     */
+    public function test_complete_login_suspended_linked_login_other_suspended_email_match(): void {
+        global $DB, $SESSION;
+        $this->resetAfterTest();
+        $this->setAdminUser();
+
+        $issuer = \core\oauth2\api::create_standard_issuer('microsoft');
+        $info = [
+            'username' => 'apple',
+            'email' => 'apple@example.com',
+            'firstname' => 'Apple',
+            'lastname' => 'Fruit',
+        ];
+        $suspended1 = $this->getDataGenerator()->create_user([
+            'auth' => 'oauth2',
+            'email' => 'granny@example.com',
+            'suspended' => 1,
+        ]);
+        $suspended2 = $this->getDataGenerator()->create_user([
+            'auth' => 'oauth2',
+            'email' => 'apple@example.com',
+            'suspended' => 1,
+        ]);
+        api::link_login($info, $issuer, $suspended1->id, true);
+        $this->setUser();
+
+        $client = $this->createMock(\core\oauth2\client::class);
+        $client->method('get_raw_userinfo')->willReturn((object) $info);
+        $client->method('get_userinfo')->willReturn($info);
+        $client->method('get_issuer')->willReturn($issuer);
+        $client->expects($this->once())->method('log_out');
+
+        $auth = \core\di::get(\core\authentication::class)->get_plugin('oauth2');
+        $sink = $this->redirectEvents();
+        try {
+            $auth->complete_login($client, new \moodle_url('/'));
+            $this->fail('The login was not refused.');
+        } catch (\moodle_exception $e) {
+            // This happens as complete login is using 'redirect'.
+            $this->assertEquals('redirecterrordetected', $e->errorcode);
+        }
+        $events = $sink->get_events();
+        $sink->close();
+
+        $this->assertEmpty(array_filter($events, fn($event) => $event instanceof \core\event\user_loggedin));
+        $failed = array_values(array_filter($events, fn($event) => $event instanceof \core\event\user_login_failed));
+        $this->assertCount(1, $failed);
+        $this->assertEquals($suspended1->id, $failed[0]->userid);
+        $this->assertEquals('apple', $failed[0]->other['username']);
+        $this->assertEquals(AUTH_LOGIN_SUSPENDED, $failed[0]->other['reason']);
+        $this->assertEquals(get_string('invalidlogin'), $SESSION->loginerrormsg);
+
+        // The linked login still points at the original suspended account.
+        $linked = $DB->get_record('auth_oauth2_linked_login', ['issuerid' => $issuer->get('id'), 'username' => 'apple']);
+        $this->assertEquals($suspended1->id, $linked->userid);
+        $this->assert_user_unchanged($suspended2);
     }
 
     /**

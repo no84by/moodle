@@ -486,7 +486,7 @@ class auth extends \auth_plugin_base {
             if ($mappeduser && $mappeduser->suspended) {
                 // Check if there's another user with the same email that is not suspended.
                 $moodleuser = \core_user::get_user_by_email($userinfo['email'], '*', null, IGNORE_MULTIPLE);
-                if (!$moodleuser || $moodleuser->id == $mappeduser->id) {
+                if (!$moodleuser || $moodleuser->suspended || $moodleuser->id == $mappeduser->id) {
                     $failurereason = AUTH_LOGIN_SUSPENDED;
                     $event = \core\event\user_login_failed::create([
                         'userid' => $mappeduser->id,
@@ -499,7 +499,7 @@ class auth extends \auth_plugin_base {
                     $SESSION->loginerrormsg = get_string('invalidlogin');
                     $client->log_out();
                     redirect(new moodle_url('/login/index.php'));
-                } else if ($moodleuser && !$moodleuser->suspended) {
+                } else {
                     // Update the OAuth2 linked login to point to the active user account.
                     $linkedlogin->set('userid', $moodleuser->id);
                     $linkedlogin->set('timemodified', time());
