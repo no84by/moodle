@@ -276,7 +276,7 @@ final class login_test extends \advanced_testcase {
         $data = $login->export_for_template($PAGE->get_renderer('core'));
         $this->assertFalse($data->canusepasskeys);
         $this->assertNull($data->passkeyoptions);
-        $this->assertEmpty($SESSION->core_auth_passkey_challenges);
+        $this->assertEmpty($SESSION->core_auth_passkey_challenges ?? null);
         $html = $PAGE->get_renderer('core')->render($login);
         $this->assertStringNotContainsString('passkeyloginform', $html);
 
@@ -289,6 +289,6 @@ final class login_test extends \advanced_testcase {
         $data = $login->export_for_template($PAGE->get_renderer('core'));
         $this->assertFalse($data->canusepasskeys);
         $this->assertNull($data->passkeyoptions);
-        $this->assertEmpty($SESSION->core_auth_passkey_challenges);
+        $this->assertEmpty($SESSION->core_auth_passkey_challenges ?? null);
     }
 }
