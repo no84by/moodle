@@ -39,7 +39,10 @@ class passkey_form extends \moodleform {
 
         $mform->addElement('static', 'passkeyaddhelp', '', get_string('passkeyaddhelp', 'core_auth'));
 
-        $mform->addElement('text', 'name', get_string('passkeyname', 'core_auth'), ['maxlength' => 255, 'size' => 30]);
+        $mform->addElement('text', 'name', get_string('passkeyname', 'core_auth'), [
+            'maxlength' => \core_auth\passkey\manager::NAME_MAXLENGTH,
+            'size' => 30,
+        ]);
         $mform->setType('name', PARAM_TEXT);
         $mform->addRule('name', null, 'required', null, 'client');
         $mform->addHelpButton('name', 'passkeyname', 'core_auth');
@@ -66,11 +69,15 @@ class passkey_form extends \moodleform {
         } else if (!validate_internal_user_password($user, $data['currentpassword'])) {
             login_attempt_failed($user);
             $errors['currentpassword'] = get_string('invalidlogin');
+        } else {
+            login_attempt_valid($user);
         }
-        if (trim($data['name']) === '') {
+        $name = trim($data['name']);
+        if ($name === '') {
             $errors['name'] = get_string('required');
-        }
-        if (empty($data['credential'])) {
+        } else if (\core_text::strlen($name) > \core_auth\passkey\manager::NAME_MAXLENGTH) {
+            $errors['name'] = get_string('maximumchars', '', \core_auth\passkey\manager::NAME_MAXLENGTH);
+        } else if (empty($data['credential'])) {
             $errors['name'] = get_string('passkeyinvalid', 'core_auth');
         }
         return $errors;
