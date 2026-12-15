@@ -44,6 +44,9 @@ class manager {
     /** @var int Outstanding challenges kept per purpose, so that several open tabs keep working. */
     private const MAX_CHALLENGES = 5;
 
+    /** @var int The longest passkey name, in characters. */
+    public const NAME_MAXLENGTH = 255;
+
     /** @var int How long the browser prompt stays open, in seconds. */
     private const PROMPT_TIMEOUT = 300;
 
@@ -55,9 +58,6 @@ class manager {
 
     /** @var int COSE algorithm identifier of EdDSA (Ed25519). */
     private const COSE_EDDSA = -8;
-
-    /** @var WebAuthn The WebAuthn server library, for verifying responses. */
-    private WebAuthn $webauthn;
 
     /** @var string The site's origin: scheme, host and port of wwwroot. */
     private string $origin;
@@ -72,17 +72,21 @@ class manager {
         global $CFG;
         require_once($CFG->libdir . '/webauthn/src/WebAuthn.php');
 
+        // Browsers report the origin with a lower case scheme and host, and without the scheme's default port.
         $url = new \moodle_url($CFG->wwwroot);
-        $port = $url->get_port() ? ':' . $url->get_port() : '';
-        $this->origin = $url->get_scheme() . '://' . $url->get_host() . $port;
-        $this->rpid = $url->get_host();
-        $this->webauthn = $this->new_webauthn();
+        $scheme = strtolower($url->get_scheme());
+        $host = strtolower($url->get_host());
+        $port = (int) $url->get_port();
+        $defaultport = ['https' => 443, 'http' => 80][$scheme] ?? 0;
+        $this->origin = $scheme . '://' . $host . ($port && $port !== $defaultport ? ':' . $port : '');
+        $this->rpid = $host;
     }
 
     /**
      * Returns a new instance of the WebAuthn library.
      *
-     * The library creates one challenge per instance and reuses it, so every set of options gets its own instance.
+     * The library keeps the challenge and the last signature counter in the instance, so every set of options and
+     * every verification gets its own instance.
      *
      * @return WebAuthn
      */
@@ -109,11 +113,17 @@ class manager {
     /**
      * Whether the given user may register and use passkeys.
      *
-     * @param stdClass $user A user record with at least the id, auth, deleted and suspended fields.
+     * Suspension is not checked here, so that the passkeys of a suspended user can still be managed. Signing in checks
+     * it, see {@see self::authenticate()}.
+     *
+     * @param stdClass $user A user record with at least the id, auth, deleted and mnethostid fields.
      * @return bool
      */
     public static function user_can_use(stdClass $user): bool {
         if (!self::is_enabled() || empty($user->id) || isguestuser($user) || !empty($user->deleted)) {
+            return false;
+        }
+        if (is_mnet_remote_user($user)) {
             return false;
         }
         $authentication = \core\di::get(\core\authentication::class);
@@ -179,13 +189,18 @@ class manager {
         if (!self::user_can_use($user) || \core\session\manager::is_loggedinas()) {
             throw new \moodle_exception('passkeynotallowed', 'auth');
         }
+        $name = clean_param(trim($name), PARAM_TEXT);
+        if (\core_text::strlen($name) > self::NAME_MAXLENGTH) {
+            throw new \moodle_exception('maximumchars', 'moodle', '', self::NAME_MAXLENGTH);
+        }
         $data = $this->decode_response($response, ['clientDataJSON', 'attestationObject']);
         $challenge = $this->take_challenge(self::PURPOSE_REGISTER, $data->clientDataJSON, $handle);
         if ($challenge === null) {
             throw new \moodle_exception('passkeyinvalid', 'auth');
         }
+        $webauthn = $this->new_webauthn();
         try {
-            $result = $this->webauthn->processCreate(
+            $result = $webauthn->processCreate(
                 $data->clientDataJSON,
                 $data->attestationObject,
                 $challenge,
@@ -213,7 +228,7 @@ class manager {
             'publickey' => $result->credentialPublicKey,
             'algorithm' => self::get_cose_algorithm($result->credentialPublicKey),
             'signcount' => (int) $result->signatureCounter,
-            'name' => clean_param(trim($name), PARAM_TEXT),
+            'name' => $name,
             'aaguid' => self::format_aaguid($result->AAGUID),
             'backupeligible' => (int) !empty($result->isBackupEligible),
             'timecreated' => $now,
@@ -290,10 +305,11 @@ class manager {
             return false;
         }
 
+        $webauthn = $this->new_webauthn();
         $valid = hash_equals($passkey->userhandle, bin2hex($data->userHandle));
         if ($valid) {
             try {
-                $this->webauthn->processGet(
+                $webauthn->processGet(
                     $data->clientDataJSON,
                     $data->authenticatorData,
                     $data->signature,
@@ -314,13 +330,28 @@ class manager {
             return false;
         }
 
+        $passkeyusername = $user->username;
         foreach ($authentication->get_enabled_plugins() as $authname) {
             $authentication->get_plugin($authname)->user_authenticated_hook($user, $user->username, '');
         }
 
+        // A hook may have suspended or removed the account, as authenticate_user_login() also checks.
+        if (empty($user->id)) {
+            $failurereason = AUTH_LOGIN_NOUSER;
+            $this->trigger_login_failed($passkeyusername, $failurereason);
+            return false;
+        }
+        try {
+            \core\di::get(\core_auth\validate_user::class)->validate_is_not_suspended($user);
+        } catch (\core_auth\exception\user_suspended_exception $e) {
+            $failurereason = AUTH_LOGIN_SUSPENDED;
+            $this->trigger_login_failed($user->username, $failurereason, $user->id);
+            return false;
+        }
+
         $DB->update_record('user_passkeys', (object) [
             'id' => $passkey->id,
-            'signcount' => (int) $this->webauthn->getSignatureCounter() ?: (int) $passkey->signcount,
+            'signcount' => (int) $webauthn->getSignatureCounter() ?: (int) $passkey->signcount,
             'timelastused' => \core\di::get(\core\clock::class)->time(),
         ]);
         login_attempt_valid($user);
@@ -558,11 +589,15 @@ class manager {
     /**
      * Returns the COSE algorithm identifier of a verified public key.
      *
+     * A key OpenSSL cannot read is an EdDSA key: the library accepts no other key type it cannot read.
+     *
      * @param string $pem
      * @return int
      */
     private static function get_cose_algorithm(string $pem): int {
-        $details = openssl_pkey_get_details(openssl_pkey_get_public($pem));
+        // OpenSSL builds without Ed25519 cannot read an EdDSA key, which the library then verifies with sodium.
+        $key = openssl_pkey_get_public($pem);
+        $details = $key ? openssl_pkey_get_details($key) : false;
         return self::COSE_ALGORITHMS[$details['type'] ?? -1] ?? self::COSE_EDDSA;
     }
 
