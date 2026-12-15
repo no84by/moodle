@@ -88,3 +88,18 @@ Feature: Sign in with a passkey
     And I click on "Remove" "link" in the "Test laptop" "table_row"
     And I press "Continue"
     And I should see "You have no passkeys yet."
+
+  Scenario: Passkeys page shows the Preferences and Passkeys breadcrumb once
+    Given I log in as "student1"
+    When I visit "/user/passkeys.php"
+    Then "(//ol[contains(concat(' ', normalize-space(@class), ' '), ' breadcrumb ')]/li[normalize-space(.)='Preferences'])[1]" "xpath_element" should exist
+    And "(//ol[contains(concat(' ', normalize-space(@class), ' '), ' breadcrumb ')]/li[normalize-space(.)='Preferences'])[2]" "xpath_element" should not exist
+    And "(//ol[contains(concat(' ', normalize-space(@class), ' '), ' breadcrumb ')]/li[normalize-space(.)='Passkeys'])[1]" "xpath_element" should exist
+    And "(//ol[contains(concat(' ', normalize-space(@class), ' '), ' breadcrumb ')]/li[normalize-space(.)='Passkeys'])[2]" "xpath_element" should not exist
+    And the following config values are set as admin:
+      | enablepasskeys | 0 |
+    And I visit "/user/passkeys.php"
+    Then "(//ol[contains(concat(' ', normalize-space(@class), ' '), ' breadcrumb ')]/li[normalize-space(.)='Preferences'])[1]" "xpath_element" should exist
+    And "(//ol[contains(concat(' ', normalize-space(@class), ' '), ' breadcrumb ')]/li[normalize-space(.)='Preferences'])[2]" "xpath_element" should not exist
+    And "(//ol[contains(concat(' ', normalize-space(@class), ' '), ' breadcrumb ')]/li[normalize-space(.)='Passkeys'])[1]" "xpath_element" should exist
+    And "(//ol[contains(concat(' ', normalize-space(@class), ' '), ' breadcrumb ')]/li[normalize-space(.)='Passkeys'])[2]" "xpath_element" should not exist
