@@ -69,6 +69,12 @@ class provider implements
 
         $collection->add_database_table('user_passkeys', [
             'userid' => 'privacy:metadata:user_passkeys:userid',
+            'credentialid' => 'privacy:metadata:user_passkeys:credentialid',
+            'credentialidhash' => 'privacy:metadata:user_passkeys:credentialidhash',
+            'userhandle' => 'privacy:metadata:user_passkeys:userhandle',
+            'publickey' => 'privacy:metadata:user_passkeys:publickey',
+            'algorithm' => 'privacy:metadata:user_passkeys:algorithm',
+            'signcount' => 'privacy:metadata:user_passkeys:signcount',
             'name' => 'privacy:metadata:user_passkeys:name',
             'aaguid' => 'privacy:metadata:user_passkeys:aaguid',
             'backupeligible' => 'privacy:metadata:user_passkeys:backupeligible',
