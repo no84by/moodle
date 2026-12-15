@@ -92,7 +92,7 @@ class manager {
      */
     private function new_webauthn(): WebAuthn {
         global $SITE;
-        return new WebAuthn(format_string($SITE->fullname), $this->rpid);
+        return new WebAuthn(format_string($SITE->fullname, true, ['escape' => false]), $this->rpid);
     }
 
     /**
@@ -107,7 +107,7 @@ class manager {
         if (empty($CFG->enablepasskeys)) {
             return false;
         }
-        return is_https() || (new \moodle_url($CFG->wwwroot))->get_host() === 'localhost';
+        return is_https() || strtolower((new \moodle_url($CFG->wwwroot))->get_host()) === 'localhost';
     }
 
     /**
@@ -138,6 +138,9 @@ class manager {
      * @return stdClass
      */
     public function get_registration_options(stdClass $user): stdClass {
+        if (!self::user_can_use($user) || \core\session\manager::is_loggedinas()) {
+            throw new \moodle_exception('passkeynotallowed', 'auth');
+        }
         $handle = $this->get_user_handle($user->id);
         $exclude = array_map(
             fn(stdClass $passkey): string => self::base64url_decode($passkey->credentialid),
@@ -166,6 +169,9 @@ class manager {
      * @return stdClass
      */
     public function get_login_options(): stdClass {
+        if (!self::is_enabled()) {
+            throw new \moodle_exception('passkeynotallowed', 'auth');
+        }
         $webauthn = $this->new_webauthn();
         $options = $webauthn->getGetArgs([], self::PROMPT_TIMEOUT, true, true, true, true, true, true);
         $this->remember_challenge(self::PURPOSE_LOGIN, $webauthn->getChallenge());
@@ -190,6 +196,9 @@ class manager {
             throw new \moodle_exception('passkeynotallowed', 'auth');
         }
         $name = clean_param(trim($name), PARAM_TEXT);
+        if ($name === '') {
+            throw new \moodle_exception('required', 'moodle');
+        }
         if (\core_text::strlen($name) > self::NAME_MAXLENGTH) {
             throw new \moodle_exception('maximumchars', 'moodle', '', self::NAME_MAXLENGTH);
         }
@@ -602,9 +611,10 @@ class manager {
      * @param string $name The passkey's name.
      */
     private function notify(stdClass $user, string $identifier, string $name): void {
+        global $CFG;
         $supportuser = \core_user::get_support_user();
         // The message is plain text, in the language of the user it is sent to.
-        $previouslang = force_current_language($user->lang ?? '');
+        $previouslang = force_current_language(!empty($user->lang) ? $user->lang : $CFG->lang);
         try {
             $a = (object) [
                 'name' => $name,

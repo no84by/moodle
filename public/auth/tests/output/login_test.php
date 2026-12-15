@@ -265,16 +265,18 @@ final class login_test extends \advanced_testcase {
      * disabled on the site.
      */
     public function test_set_can_use_passkeys(): void {
-        global $PAGE;
+        global $PAGE, $SESSION;
 
         $this->resetAfterTest();
         set_config('enablepasskeys', 1);
+        unset($SESSION->core_auth_passkey_challenges);
 
         $login = new login([]);
         $login->set_can_use_passkeys(false);
         $data = $login->export_for_template($PAGE->get_renderer('core'));
         $this->assertFalse($data->canusepasskeys);
         $this->assertNull($data->passkeyoptions);
+        $this->assertEmpty($SESSION->core_auth_passkey_challenges);
         $html = $PAGE->get_renderer('core')->render($login);
         $this->assertStringNotContainsString('passkeyloginform', $html);
 
@@ -282,5 +284,11 @@ final class login_test extends \advanced_testcase {
         $login = new login([]);
         $login->set_can_use_passkeys(true);
         $this->assertFalse($login->export_for_template($PAGE->get_renderer('core'))->canusepasskeys);
+
+        $login->canusepasskeys = true;
+        $data = $login->export_for_template($PAGE->get_renderer('core'));
+        $this->assertFalse($data->canusepasskeys);
+        $this->assertNull($data->passkeyoptions);
+        $this->assertEmpty($SESSION->core_auth_passkey_challenges);
     }
 }
