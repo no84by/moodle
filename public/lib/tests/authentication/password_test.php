@@ -401,6 +401,59 @@ final class password_test extends \advanced_testcase {
         $this->assertNotEquals($oldhash, $newhash);
     }
 
+    public function test_validate_rehash_marks_event_as_rehash(): void {
+        global $CFG, $DB;
+        $this->resetAfterTest();
+
+        $service = $this->get_service();
+        $password = 'testpassword';
+
+        // Legacy bcrypt upgrade via validate() marks the event as a rehash.
+        $legacyuser = $this->getDataGenerator()->create_user(['auth' => 'manual']);
+        $bcrypthash = password_hash($password, PASSWORD_BCRYPT);
+        $DB->set_field('user', 'password', $bcrypthash, ['id' => $legacyuser->id]);
+        $legacyuser->password = $bcrypthash;
+
+        $sink = $this->redirectEvents();
+        $this->assertTrue($service->validate($legacyuser, $password));
+        $events = array_values(array_filter(
+            $sink->get_events(),
+            fn($e) => $e instanceof \core\event\user_password_updated,
+        ));
+        $sink->close();
+        $this->assertCount(1, $events);
+        $this->assertTrue($events[0]->other['rehash']);
+
+        // Pepper rotation upgrade via validate() marks the event as a rehash.
+        $CFG->passwordpeppers = [1 => '#GV]NLie|x$H9[$rW%94bXZvJHa%z'];
+        $peppereduser = $this->getDataGenerator()->create_user(['auth' => 'manual', 'password' => $password]);
+        $CFG->passwordpeppers = [
+            1 => '#GV]NLie|x$H9[$rW%94bXZvJHa%z',
+            2 => '#GV]NLie|x$H9[$rW%94bXZvJHa%$',
+        ];
+
+        $sink = $this->redirectEvents();
+        $this->assertTrue($service->validate($peppereduser, $password));
+        $events = array_values(array_filter(
+            $sink->get_events(),
+            fn($e) => $e instanceof \core\event\user_password_updated,
+        ));
+        $sink->close();
+        $this->assertCount(1, $events);
+        $this->assertTrue($events[0]->other['rehash']);
+
+        // A real password change does not mark the event as a rehash.
+        $sink = $this->redirectEvents();
+        $service->update($peppereduser, 'anotherpassword');
+        $events = array_values(array_filter(
+            $sink->get_events(),
+            fn($e) => $e instanceof \core\event\user_password_updated,
+        ));
+        $sink->close();
+        $this->assertCount(1, $events);
+        $this->assertEmpty($events[0]->other['rehash']);
+    }
+
     public function test_validate_bcrypt_hashes(): void {
         global $DB;
         $this->resetAfterTest();

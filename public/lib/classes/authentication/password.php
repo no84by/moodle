@@ -101,7 +101,7 @@ class password {
 
         // If the password is a legacy hash, no peppers were used, so verify and update directly.
         if ($islegacy && password_verify($password, $user->password)) {
-            $this->update($user, $password);
+            $this->update($user, $password, rehash: true);
             return true;
         }
 
@@ -115,7 +115,7 @@ class password {
             if (password_verify($pepperedpassword, $user->password)) {
                 // If the pepper used is not the latest one, update the password.
                 if ($pepper !== $latestpepper) {
-                    $this->update($user, $password);
+                    $this->update($user, $password, rehash: true);
                 }
                 return true;
             }
@@ -177,12 +177,14 @@ class password {
      * @param \stdClass $user User object (password property may be updated)
      * @param string|null $password Plain text password
      * @param bool $fasthash If true, use a low cost factor when generating the hash
+     * @param bool $rehash If true, only the stored hash is being upgraded without changing the password
      * @return bool Always returns true
      */
     public function update(
         \stdClass $user,
         #[\SensitiveParameter] ?string $password,
         bool $fasthash = false,
+        bool $rehash = false,
     ): bool {
         global $CFG, $DB;
 
@@ -224,12 +226,13 @@ class password {
         }
 
         if ($passwordchanged || $algorithmchanged) {
+            $isrehash = $rehash || (!$passwordchanged && $algorithmchanged);
             $DB->set_field('user', 'password', $hashedpassword, ['id' => $user->id]);
             $user->password = $hashedpassword;
 
             // Trigger event.
             $user = $DB->get_record('user', ['id' => $user->id]);
-            \core\event\user_password_updated::create_from_user($user)->trigger();
+            \core\event\user_password_updated::create_from_user($user, false, $isrehash)->trigger();
 
             // Remove WS user tokens.
             if (!empty($CFG->passwordchangetokendeletion)) {
@@ -237,9 +240,9 @@ class password {
                 \webservice::delete_user_ws_tokens($user->id);
             }
 
-            if ($passwordchanged) {
+            if ($passwordchanged && !$rehash) {
                 // Invalidate any outstanding forgot-password tokens, as the password has now changed.
-                // Note: this deliberately excludes a rehash-only update ($algorithmchanged), which can
+                // Note: this deliberately excludes a rehash-only update ($isrehash), which can
                 // happen during a normal login and does not mean the password itself has changed.
                 $DB->delete_records('user_password_resets', ['userid' => $user->id]);
             }

@@ -3997,7 +3997,7 @@ function authenticate_user_login(
 
             // If the existing hash is using an out-of-date algorithm (or the legacy md5 algorithm), then we should update to
             // the current hash algorithm while we have access to the user's password.
-            di::get(\core\authentication\password::class)->update($user, $password);
+            di::get(\core\authentication\password::class)->update($user, $password, rehash: $authplugin->is_internal());
 
             if ($authplugin->is_synchronised_with_external()) {
                 // Update user record from external DB.
