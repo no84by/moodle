@@ -143,7 +143,7 @@ if ($frm && isset($frm->username)) {
 
     if ($user) {
         // The auth plugin has already provided the user via the loginpage_hook() called above.
-    } else if (!empty($frm->passkeycredential) && \core_auth\passkey\manager::is_enabled()) {
+    } else if (!empty($frm->passkeycredential)) {
         // Sign-in with a passkey: the assertion replaces the username and password.
         $user = (new \core_auth\passkey\manager())->authenticate(
             (string) $frm->passkeycredential,

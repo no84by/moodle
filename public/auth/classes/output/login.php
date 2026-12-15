@@ -295,9 +295,9 @@ class login implements renderable, templatable {
         $data->recaptcha = $this->recaptcha;
         $data->togglepassword = $this->togglepassword;
         $data->smallscreensonly = $this->smallscreensonly;
-        $data->canusepasskeys = $this->canusepasskeys;
+        $data->canusepasskeys = $this->canusepasskeys && \core_auth\passkey\manager::is_enabled();
         // The challenge is rendered into the page and kept in this page's session.
-        $data->passkeyoptions = $this->canusepasskeys
+        $data->passkeyoptions = $data->canusepasskeys
             ? json_encode((new \core_auth\passkey\manager())->get_login_options())
             : null;
         $data->showloginform = get_config('core', 'showloginform') === false || get_config('core', 'showloginform');

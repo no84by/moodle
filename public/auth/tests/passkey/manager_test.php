@@ -305,11 +305,42 @@ final class manager_test extends \advanced_testcase {
         $user = $this->getDataGenerator()->create_user();
         $authenticator = new passkey_authenticator();
         $this->register($user, $authenticator);
+        $manager = new manager();
+        $regoptions = $manager->get_registration_options($user);
+        $regresponse = $authenticator->create($regoptions);
+        $this->setUser(null);
+        $loginresponse = $authenticator->get($manager->get_login_options());
 
         set_config('enablepasskeys', 0);
         $this->assertFalse(manager::is_enabled());
         $this->assertFalse(manager::user_can_use($user));
-        $this->assertFalse($this->login($authenticator));
+        $this->setUser($user);
+        try {
+            $manager->get_registration_options($user);
+            $this->fail('Registration options were issued while passkeys are disabled.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('passkeynotallowed', $e->errorcode);
+        }
+        try {
+            $manager->register($user, $regresponse, 'Phone');
+            $this->fail('Registration succeeded while passkeys are disabled.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('passkeynotallowed', $e->errorcode);
+        }
+        $this->setUser(null);
+        try {
+            $manager->get_login_options();
+            $this->fail('Login options were issued while passkeys are disabled.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('passkeynotallowed', $e->errorcode);
+        }
+        $events = $this->redirectEvents();
+        $this->assertFalse($manager->authenticate($loginresponse, \core\session\manager::get_login_token(), $failurereason));
+        $this->assertSame(AUTH_LOGIN_FAILED, $failurereason);
+        $failed = $events->get_events();
+        $this->assertCount(1, $failed);
+        $this->assertInstanceOf(\core\event\user_login_failed::class, $failed[0]);
+        $this->assertSame('passkey', $failed[0]->other['method']);
     }
 
     public function test_only_offered_in_a_secure_context(): void {
@@ -321,6 +352,9 @@ final class manager_test extends \advanced_testcase {
 
         $CFG->wwwroot = 'http://localhost/moodle';
         $this->assertTrue(manager::is_enabled());
+
+        $CFG->wwwroot = 'http://LocalHost/moodle';
+        $this->assertTrue(manager::is_enabled());
     }
 
     public function test_guest_cannot_use_passkeys(): void {
@@ -330,11 +364,20 @@ final class manager_test extends \advanced_testcase {
     public function test_no_registration_while_logged_in_as(): void {
         $this->setAdminUser();
         $user = $this->getDataGenerator()->create_user();
-        \core\session\manager::loginas($user->id, \core\context\system::instance());
         $manager = new manager();
         $authenticator = new passkey_authenticator();
+        $this->setUser($user);
+        $options = $manager->get_registration_options($user);
+        $this->setAdminUser();
+        \core\session\manager::loginas($user->id, \core\context\system::instance());
+        try {
+            $manager->get_registration_options($user);
+            $this->fail('Registration options were issued while logged in as another user.');
+        } catch (\moodle_exception $e) {
+            $this->assertSame('passkeynotallowed', $e->errorcode);
+        }
         $this->expectException(\moodle_exception::class);
-        $manager->register($user, $authenticator->create($manager->get_registration_options($user)), 'Laptop');
+        $manager->register($user, $authenticator->create($options), 'Laptop');
     }
 
     public function test_can_manage(): void {
@@ -786,5 +829,112 @@ final class manager_test extends \advanced_testcase {
         $this->setAdminUser();
         delete_user($user);
         $this->assertFalse($DB->record_exists('user_passkeys', ['userid' => $user->id]));
+    }
+
+    public function test_registration_options_rp_name_is_not_html_escaped(): void {
+        global $SITE;
+        $SITE->fullname = 'Fish & Chips';
+        $user = $this->getDataGenerator()->create_user();
+        $this->setUser($user);
+        $options = (new manager())->get_registration_options($user);
+        $this->assertSame('Fish & Chips', $options->publicKey->rp->name);
+    }
+
+    public function test_registration_refuses_an_empty_name_before_using_the_challenge(): void {
+        global $DB;
+        $user = $this->getDataGenerator()->create_user();
+        $this->setUser($user);
+        $manager = new manager();
+        $authenticator = new passkey_authenticator();
+        $response = $authenticator->create($manager->get_registration_options($user));
+
+        foreach (['   ', '<b></b>'] as $badname) {
+            try {
+                $manager->register($user, $response, $badname);
+                $this->fail('An empty passkey name was accepted.');
+            } catch (\moodle_exception $e) {
+                $this->assertSame('required', $e->errorcode);
+            }
+            $this->assertFalse($DB->record_exists('user_passkeys', ['userid' => $user->id]));
+        }
+
+        // The challenge was not used up, so the same response registers with a valid name.
+        $this->assertSame('Laptop', $manager->register($user, $response, 'Laptop')->name);
+    }
+
+    public function test_delete_passkey_under_unsupported_auth(): void {
+        global $DB;
+        $user = $this->getDataGenerator()->create_user();
+        $passkey = $this->register($user, new passkey_authenticator());
+
+        $DB->set_field('user', 'auth', 'nologin', ['id' => $user->id]);
+        $user = \core_user::get_user($user->id);
+        $this->setUser($user);
+        $this->assertFalse(manager::user_can_use($user));
+        $this->assertTrue(manager::can_manage($user));
+
+        (new manager())->delete_passkey($user, $passkey->id);
+        $this->assertFalse($DB->record_exists('user_passkeys', ['id' => $passkey->id]));
+    }
+
+    public function test_login_refuses_a_user_removed_by_an_auth_hook(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/auth/manual/auth.php');
+        $user = $this->getDataGenerator()->create_user();
+        $authenticator = new passkey_authenticator();
+        $this->register($user, $authenticator);
+
+        $plugin = new class extends \auth_plugin_manual {
+            #[\Override]
+            public function user_authenticated_hook(&$user, $username, $password) {
+                $user->id = 0;
+            }
+        };
+        \core\di::set(\core\authentication::class, new class ($plugin) extends \core\authentication {
+            /**
+             * Constructor.
+             *
+             * @param \auth_plugin_base $manual The plugin to return for manual accounts.
+             */
+            public function __construct(
+                /** @var \auth_plugin_base The plugin to return for manual accounts. */
+                private \auth_plugin_base $manual,
+            ) {
+            }
+
+            #[\Override]
+            public function get_plugin(string $auth): \auth_plugin_base {
+                return $auth === 'manual' ? $this->manual : parent::get_plugin($auth);
+            }
+        });
+
+        $events = $this->redirectEvents();
+        $this->assertFalse($this->login($authenticator, $failurereason));
+        $this->assertSame(AUTH_LOGIN_NOUSER, $failurereason);
+        $failed = $events->get_events();
+        $this->assertCount(1, $failed);
+        $this->assertInstanceOf(\core\event\user_login_failed::class, $failed[0]);
+        $this->assertSame($user->username, $failed[0]->other['username']);
+    }
+
+    public function test_notification_uses_site_language_and_restores_language(): void {
+        global $CFG, $SESSION, $USER;
+        $CFG->lang = 'en';
+        $user = $this->getDataGenerator()->create_user(['lang' => '']);
+        $passkey = $this->register($user, new passkey_authenticator());
+
+        $this->setAdminUser();
+        $USER->lang = 'xx';
+        $previous = force_current_language('en');
+        $this->assertSame('', $previous);
+        $this->assertSame('en', $SESSION->forcelang);
+
+        $sink = $this->redirectEmails();
+        (new manager())->delete_passkey($user, $passkey->id);
+        $this->assertSame(1, $sink->count());
+        $this->assertSame('en', $SESSION->forcelang);
+
+        force_current_language('');
+        $this->assertSame('', $SESSION->forcelang);
     }
 }
