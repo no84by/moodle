@@ -34,6 +34,7 @@ use \core_privacy\local\request\approved_userlist;
 use \core_privacy\local\request\transform;
 use \core_privacy\local\request\userlist;
 use \core_privacy\local\request\writer;
+use core_course\local\content\revision_store;
 
 /**
  * Privacy class for requesting user data.
@@ -49,6 +50,16 @@ class provider implements
         \core_privacy\local\request\user_preference_provider {
 
     /**
+     * SQL condition matching revision rows that belong to the system context (deleted courses or site-level).
+     *
+     * @return string
+     */
+    private static function revision_system_condition(): string {
+        return '(courseid = 0 OR courseid NOT IN (SELECT instanceid FROM {context} WHERE contextlevel = '
+            . CONTEXT_COURSE . '))';
+    }
+
+    /**
      * Returns meta data about this system.
      *
      * @param   collection $collection The initialised collection to add items to.
@@ -58,6 +69,17 @@ class provider implements
         $collection->add_subsystem_link('core_completion', [], 'privacy:metadata:completionsummary');
         $collection->add_subsystem_link('core_favourites', [], 'privacy:metadata:favouritessummary');
         $collection->add_subsystem_link('core_favourites', [], 'privacy:metadata:activityfavouritessummary');
+        $collection->add_database_table(
+            revision_store::TABLE,
+            [
+                'userid' => 'privacy:metadata:course_content_revision:userid',
+                'oldtext' => 'privacy:metadata:course_content_revision:oldtext',
+                'newtext' => 'privacy:metadata:course_content_revision:newtext',
+                'reason' => 'privacy:metadata:course_content_revision:reason',
+                'timecreated' => 'privacy:metadata:course_content_revision:timecreated',
+            ],
+            'privacy:metadata:course_content_revision',
+        );
         $collection->add_user_preference('coursecat_management_perpage', 'privacy:perpage');
         // This preference is stored per course, with the course ID appended to the name.
         $collection->add_user_preference(
@@ -86,6 +108,25 @@ class provider implements
 
         \core_favourites\privacy\provider::add_contexts_for_userid($contextlist, $userid, 'core_course', 'courses');
 
+        $contextlist->add_from_sql(
+            "SELECT ctx.id
+               FROM {context} ctx
+               JOIN {" . revision_store::TABLE . "} r ON r.courseid = ctx.instanceid
+              WHERE ctx.contextlevel = :revcontextcourse AND r.userid = :revuserid",
+            ['revcontextcourse' => CONTEXT_COURSE, 'revuserid' => $userid],
+        );
+        $contextlist->add_from_sql(
+            "SELECT ctx.id
+               FROM {context} ctx
+              WHERE ctx.contextlevel = :revcontextsys
+                AND EXISTS (
+                    SELECT 1
+                      FROM {" . revision_store::TABLE . "}
+                     WHERE userid = :revsysuserid AND " . self::revision_system_condition() . "
+                )",
+            ['revcontextsys' => CONTEXT_SYSTEM, 'revsysuserid' => $userid],
+        );
+
         return $contextlist;
     }
 
@@ -97,12 +138,26 @@ class provider implements
     public static function get_users_in_context(userlist $userlist) {
         $context = $userlist->get_context();
 
+        if ($context instanceof \context_system) {
+            $userlist->add_from_sql(
+                'userid',
+                "SELECT userid FROM {" . revision_store::TABLE . "} WHERE userid > 0 AND " . self::revision_system_condition(),
+                [],
+            );
+            return;
+        }
+
         if (!$context instanceof \context_course) {
             return;
         }
 
         \core_completion\privacy\provider::add_course_completion_users_to_userlist($userlist);
         \core_favourites\privacy\provider::add_userids_for_context($userlist, 'courses');
+        $userlist->add_from_sql(
+            'userid',
+            "SELECT userid FROM {" . revision_store::TABLE . "} WHERE courseid = :courseid AND userid > 0",
+            ['courseid' => $context->instanceid],
+        );
     }
 
     /**
@@ -112,6 +167,8 @@ class provider implements
      */
     public static function export_user_data(approved_contextlist $contextlist) {
         global $DB;
+
+        $userid = $contextlist->get_user()->id;
 
         // Get the course.
         list($select, $params) = $DB->get_in_or_equal($contextlist->get_contextids(), SQL_PARAMS_NAMED);
@@ -137,6 +194,46 @@ class provider implements
             }
         }
         $courses->close();
+
+        // Export Course Content API revisions across approved course and orphaned system contexts.
+        foreach ($contextlist->get_contexts() as $context) {
+            if ($context->contextlevel == CONTEXT_SYSTEM) {
+                $rows = $DB->get_records_select(
+                    revision_store::TABLE,
+                    'userid = :userid AND ' . self::revision_system_condition(),
+                    ['userid' => $userid],
+                    'id ASC',
+                );
+            } else if ($context->contextlevel == CONTEXT_COURSE) {
+                $rows = $DB->get_records(
+                    revision_store::TABLE,
+                    ['userid' => $userid, 'courseid' => $context->instanceid],
+                    'id ASC',
+                );
+            } else {
+                continue;
+            }
+            if (!$rows) {
+                continue;
+            }
+            $exported = [];
+            foreach ($rows as $row) {
+                $exported[] = (object) [
+                    'component' => $row->component,
+                    'itemtype' => $row->itemtype,
+                    'itemid' => $row->itemid,
+                    'field' => $row->field,
+                    'oldtext' => $row->oldtext,
+                    'newtext' => $row->newtext,
+                    'reason' => $row->reason,
+                    'timecreated' => transform::datetime($row->timecreated),
+                ];
+            }
+            writer::with_context($context)->export_data(
+                [get_string('privacy:path:contentrevisions', 'course')],
+                (object) ['revisions' => $exported],
+            );
+        }
     }
 
     /**
@@ -254,6 +351,15 @@ class provider implements
      * @param \context $context The specific context to delete data for.
      */
     public static function delete_data_for_all_users_in_context(\context $context) {
+        global $DB;
+
+        if ($context instanceof \context_system) {
+            $DB->execute(
+                "UPDATE {" . revision_store::TABLE . "} SET userid = 0 WHERE " . self::revision_system_condition(),
+            );
+            return;
+        }
+
         // Check what context we've been delivered.
         if (!$context instanceof \context_course) {
             return;
@@ -263,6 +369,8 @@ class provider implements
         // Delete course favourite data.
         \core_favourites\privacy\provider::delete_favourites_for_all_users($context, 'core_course',
                 'courses');
+        // Anonymise Course Content API revisions while preserving audit history.
+        $DB->set_field(revision_store::TABLE, 'userid', 0, ['courseid' => $context->instanceid]);
     }
 
     /**
@@ -271,7 +379,18 @@ class provider implements
      * @param approved_contextlist $contextlist The approved contexts and user information to delete information for.
      */
     public static function delete_data_for_user(approved_contextlist $contextlist) {
+        global $DB;
+
+        $userid = $contextlist->get_user()->id;
         foreach ($contextlist as $context) {
+            if ($context instanceof \context_system) {
+                $DB->execute(
+                    "UPDATE {" . revision_store::TABLE . "} SET userid = 0 WHERE userid = :userid AND "
+                        . self::revision_system_condition(),
+                    ['userid' => $userid],
+                );
+                continue;
+            }
             // Check what context we've been delivered.
             if ($context instanceof \context_course) {
                 // Delete course completion data.
@@ -279,6 +398,13 @@ class provider implements
                 // Delete course favourite data.
                 \core_favourites\privacy\provider::delete_favourites_for_user($contextlist, 'core_course',
                     'courses');
+                // Anonymise Course Content API revisions while preserving audit history.
+                $DB->set_field(
+                    revision_store::TABLE,
+                    'userid',
+                    0,
+                    ['userid' => $userid, 'courseid' => $context->instanceid],
+                );
             }
         }
     }
@@ -289,7 +415,22 @@ class provider implements
      * @param   approved_userlist       $userlist The approved context and user information to delete information for.
      */
     public static function delete_data_for_users(approved_userlist $userlist) {
+        global $DB;
+
         $context = $userlist->get_context();
+        $userids = $userlist->get_userids();
+
+        if ($context instanceof \context_system) {
+            if ($userids) {
+                [$insql, $params] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED);
+                $DB->execute(
+                    "UPDATE {" . revision_store::TABLE . "} SET userid = 0 WHERE "
+                        . self::revision_system_condition() . " AND userid {$insql}",
+                    $params,
+                );
+            }
+            return;
+        }
 
         // Check what context we've been delivered.
         if (!$context instanceof \context_course) {
@@ -299,5 +440,14 @@ class provider implements
         \core_completion\privacy\provider::delete_completion_by_approved_userlist($userlist, $context->instanceid);
         // Delete course favourite data.
         \core_favourites\privacy\provider::delete_favourites_for_userlist($userlist, 'courses');
+        // Anonymise Course Content API revisions while preserving audit history.
+        if ($userids) {
+            [$insql, $params] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED);
+            $params['courseid'] = $context->instanceid;
+            $DB->execute(
+                "UPDATE {" . revision_store::TABLE . "} SET userid = 0 WHERE courseid = :courseid AND userid {$insql}",
+                $params,
+            );
+        }
     }
 }
