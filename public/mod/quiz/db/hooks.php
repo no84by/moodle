@@ -33,4 +33,8 @@ $callbacks = [
         'hook' => \core_group\hook\after_group_membership_removed::class,
         'callback' => [\mod_quiz\local\override_manager::class, 'after_group_membership_removed'],
     ],
+    [
+        'hook' => \core_course\hook\register_content_providers::class,
+        'callback' => [\mod_quiz\local\content_provider::class, 'register'],
+    ],
 ];
