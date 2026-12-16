@@ -1,0 +1,32 @@
+issueNumber: MDL-90997
+notes:
+  core_course:
+    - message: >-
+        A new REST v2 course content API is available under
+        `/api/rest/v2/course/{course}/content` (plus
+        `/api/rest/v2/course/content/dialects/{dialect}/inspect`). It enforces
+        the `core_course:course:content:{read,write,delete}` scopes,
+        `ETag`/`If-Match` conditional requests and `X-Moodle-Sesskey`
+        protection for cookie sessions.
+      type: improved
+    - message: >-
+        The new `core_course\local\content` domain layer reads and writes
+        field-addressable course and activity content with per-field locking,
+        keyed hash concurrency checks, transactional writes, text search,
+        revision history (`course_content_revision`) and batch undo or
+        rollback.
+      type: improved
+    - message: >-
+        The new `\core_course\hook\register_content_providers` and
+        `\core_course\hook\register_multilang_dialects` hooks let activity
+        modules and plugins register `content_provider` and
+        `multilang_dialect` implementations without changes to
+        `core_course`.
+      type: improved
+    - message: >-
+        New capabilities `moodle/course:contentread`,
+        `moodle/course:contentwrite`, `moodle/course:contentundo`,
+        `moodle/course:contentviewrevisions` and
+        `moodle/course:contentpurgerevisions`, and a new
+        `core_course\task\prune_content_revisions` scheduled task, were added.
+      type: improved

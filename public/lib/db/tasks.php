@@ -531,5 +531,14 @@ $tasks = array(
         'day'       => '*',
         'month'     => '*',
         'dayofweek' => '*',
-    ]
+    ],
+    [
+        'classname' => \core_course\task\prune_content_revisions::class,
+        'blocking'  => 0,
+        'minute'    => 'R',
+        'hour'      => '3',
+        'day'       => '*',
+        'month'     => '*',
+        'dayofweek' => '*',
+    ],
 );

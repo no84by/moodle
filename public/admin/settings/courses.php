@@ -120,6 +120,44 @@ if ($hassiteconfig or has_any_capability($capabilities, $systemcontext)) {
 
     $ADMIN->add('courses', $temp);
 
+    // Course Content API settings.
+    $temp = new admin_settingpage('coursecontentapi', new lang_string('coursecontentapisettings', 'course'));
+    $temp->add(new admin_setting_configtext(
+        'core_course/coursecontentapiwritablecourses',
+        new lang_string('contentapiwritablecourses', 'course'),
+        new lang_string('contentapiwritablecourses_desc', 'course'),
+        '',
+        PARAM_RAW,
+    ));
+    $temp->add(new admin_setting_configtext(
+        'core_course/contentapiretentiondays',
+        new lang_string('contentapiretentiondays', 'course'),
+        new lang_string('contentapiretentiondays_desc', 'course'),
+        90,
+        PARAM_INT,
+    ));
+    $temp->add(new admin_setting_configtext(
+        'core_course/contentapimaxbatch',
+        new lang_string('contentapimaxbatch', 'course'),
+        new lang_string('contentapimaxbatch_desc', 'course'),
+        50,
+        PARAM_INT,
+    ));
+    $temp->add(new admin_setting_configtext(
+        'core_course/contentapimaxtextbytes',
+        new lang_string('contentapimaxtextbytes', 'course'),
+        new lang_string('contentapimaxtextbytes_desc', 'course'),
+        1048576,
+        PARAM_INT,
+    ));
+    $temp->add(new admin_setting_configcheckbox(
+        'core_course/contentapirequireexpectedhash',
+        new lang_string('contentapirequireexpectedhash', 'course'),
+        new lang_string('contentapirequireexpectedhash_desc', 'course'),
+        1,
+    ));
+    $ADMIN->add('courses', $temp);
+
     // "courserequests" settingpage.
     $temp = new admin_settingpage('courserequest', new lang_string('courserequest'));
     $temp->add(new admin_setting_configcheckbox('enablecourserequests',

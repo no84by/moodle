@@ -2507,5 +2507,56 @@ function xmldb_main_upgrade($oldversion) {
         upgrade_main_savepoint(true, 2026112400.01);
     }
 
+    if ($oldversion < 2026121500.01) {
+        // Define table course_content_revision to be created.
+        $table = new xmldb_table('course_content_revision');
+
+        // Adding fields to table course_content_revision.
+        $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
+        $table->add_field('batchid', XMLDB_TYPE_CHAR, '36', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('component', XMLDB_TYPE_CHAR, '100', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('itemtype', XMLDB_TYPE_CHAR, '50', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('itemid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('courseid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('field', XMLDB_TYPE_CHAR, '100', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('mode', XMLDB_TYPE_CHAR, '20', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('lang', XMLDB_TYPE_CHAR, '30', null, null, null, null);
+        $table->add_field('oldtext', XMLDB_TYPE_TEXT, null, null, null, null, null);
+        $table->add_field('oldformat', XMLDB_TYPE_INTEGER, '4', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('newtext', XMLDB_TYPE_TEXT, null, null, null, null, null);
+        $table->add_field('newformat', XMLDB_TYPE_INTEGER, '4', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('oldhash', XMLDB_TYPE_CHAR, '64', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('newhash', XMLDB_TYPE_CHAR, '64', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('userid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_field('timecreated', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('reason', XMLDB_TYPE_CHAR, '255', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('undoneby', XMLDB_TYPE_INTEGER, '10', null, null, null, null);
+
+        // Adding keys to table course_content_revision.
+        $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+
+        // Adding indexes to table course_content_revision.
+        $table->add_index('item', XMLDB_INDEX_NOTUNIQUE, ['component', 'itemtype', 'itemid', 'field']);
+        $table->add_index('batchid', XMLDB_INDEX_NOTUNIQUE, ['batchid']);
+        $table->add_index('timecreated', XMLDB_INDEX_NOTUNIQUE, ['timecreated']);
+        $table->add_index('courseid', XMLDB_INDEX_NOTUNIQUE, ['courseid']);
+        $table->add_index('userid', XMLDB_INDEX_NOTUNIQUE, ['userid']);
+        $table->add_index('undoneby', XMLDB_INDEX_NOTUNIQUE, ['undoneby']);
+
+        // Conditionally launch create table for course_content_revision.
+        if (!$dbman->table_exists($table)) {
+            $dbman->create_table($table);
+        }
+
+        // Initialise per-site Content API HMAC key if unset.
+        $existingkey = get_config('core_course', 'contentapihashkey');
+        if (!is_string($existingkey) || $existingkey === '') {
+            set_config('contentapihashkey', random_string(64), 'core_course');
+        }
+
+        // Main savepoint reached.
+        upgrade_main_savepoint(true, 2026121500.01);
+    }
+
     return true;
 }

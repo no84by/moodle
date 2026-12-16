@@ -151,4 +151,12 @@ $callbacks = [
         'hook' => \core\hook\di_configuration::class,
         'callback' => [\core\hook\composer\composer_di::class, 'configure'],
     ],
+    [
+        'hook' => \core_course\hook\register_content_providers::class,
+        'callback' => [\core_course\local\content\hook_listener::class, 'register_content_providers'],
+    ],
+    [
+        'hook' => \core_course\hook\register_multilang_dialects::class,
+        'callback' => [\core_course\local\content\hook_listener::class, 'register_multilang_dialects'],
+    ],
 ];

@@ -336,4 +336,7 @@ function xmldb_main_install() {
     // Create default core site admin presets.
     require_once($CFG->dirroot . '/admin/presets/classes/helper.php');
     \core_adminpresets\helper::create_default_presets();
+
+    // Initialise per-site Content API HMAC key.
+    set_config('contentapihashkey', random_string(64), 'core_course');
 }
